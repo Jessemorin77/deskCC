@@ -1,0 +1,32 @@
+lvgl/CMakeFiles/lvgl.dir/src/stdlib/clib/lv_sprintf_clib.c.obj: \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/stdlib/clib/lv_sprintf_clib.c \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/stdlib/clib/../../lv_conf_internal.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/stdlib/clib/../../lv_conf_kconfig.h \
+ /home/claude/deskcc/firmware/sim/lv_conf.h \
+ /usr/share/mingw-w64/include/stdio.h \
+ /usr/share/mingw-w64/include/corecrt_stdio_config.h \
+ /usr/share/mingw-w64/include/corecrt.h \
+ /usr/share/mingw-w64/include/_mingw.h \
+ /usr/share/mingw-w64/include/_mingw_mac.h \
+ /usr/share/mingw-w64/include/_mingw_secapi.h \
+ /usr/share/mingw-w64/include/vadefs.h \
+ /usr/share/mingw-w64/include/sdks/_mingw_ddk.h \
+ /usr/share/mingw-w64/include/_mingw_off_t.h \
+ /usr/share/mingw-w64/include/swprintf.inl \
+ /usr/share/mingw-w64/include/sec_api/stdio_s.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stdarg.h \
+ /usr/share/mingw-w64/include/stdarg.h \
+ /usr/share/mingw-w64/include/_mingw_stdarg.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/stdlib/clib/../lv_sprintf.h \
+ /usr/share/mingw-w64/include/inttypes.h \
+ /usr/share/mingw-w64/include/crtdefs.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stdint.h \
+ /usr/share/mingw-w64/include/stdint.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stddef.h \
+ /usr/share/mingw-w64/include/stddef.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/stdlib/clib/../../misc/lv_types.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/stdlib/clib/../../misc/../lv_conf_internal.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stdbool.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/limits.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/syslimits.h \
+ /usr/share/mingw-w64/include/limits.h

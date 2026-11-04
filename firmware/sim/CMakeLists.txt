@@ -8,8 +8,16 @@ if(NOT EXISTS ${LVGL_DIR}/lvgl.h)
   message(FATAL_ERROR "LVGL not found. Run: git clone --depth 1 --branch v9.2.2 https://github.com/lvgl/lvgl.git firmware/third_party/lvgl")
 endif()
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED sdl2)
+if(WIN32)
+  # Windows (MinGW): point SDL2_DIR at SDL2-x.y.z/x86_64-w64-mingw32 from the SDL2 "devel mingw" release
+  set(SDL2_INCLUDE_DIRS ${SDL2_DIR}/include)
+  set(SDL2_LIBRARIES ${SDL2_DIR}/lib/libSDL2.dll.a)
+  set(EXTRA_LIBS ws2_32)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL2 REQUIRED sdl2)
+  set(EXTRA_LIBS m)
+endif()
 
 # LVGL as a static library using our lv_conf.h
 set(LV_CONF_INCLUDE_SIMPLE ON CACHE BOOL "" FORCE)
@@ -32,4 +40,7 @@ add_executable(deskcc-sim
 )
 target_include_directories(deskcc-sim PRIVATE ${FW}/proto ${FW}/app ${FW}/ui ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(deskcc-sim PRIVATE -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(deskcc-sim PRIVATE lvgl ${SDL2_LIBRARIES} m)
+target_link_libraries(deskcc-sim PRIVATE lvgl ${SDL2_LIBRARIES} ${EXTRA_LIBS})
+if(WIN32)
+  target_link_options(deskcc-sim PRIVATE -static-libgcc -static)
+endif()

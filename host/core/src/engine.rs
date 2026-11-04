@@ -28,9 +28,11 @@ const PING_EVERY: Duration = Duration::from_secs(2);
 const TIME_EVERY: Duration = Duration::from_secs(30);
 const RX_TIMEOUT: Duration = Duration::from_secs(6);
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Status {
     pub connected: bool,
+    /// Executables with an audio session right now (for knob-target pickers).
+    pub apps: Vec<String>,
     pub link: String,
     pub device: String,
     pub profile: String,
@@ -147,6 +149,7 @@ struct Session<'a> {
     art_key: String,
     device_tab: u8,
     long_fired: [bool; 5],
+    last_audio_err: Option<String>,
     last_rx: Instant,
     next_media: Instant,
 }
@@ -182,6 +185,7 @@ impl<'a> Session<'a> {
             art_key: String::new(),
             device_tab: 0,
             long_fired: [false; 5],
+            last_audio_err: None,
             last_rx: now,
             next_media: now,
         }
@@ -392,10 +396,24 @@ impl<'a> Session<'a> {
     /// Re-read audio sessions; send if anything changed (or `force`).
     fn sync_sessions(&mut self, cfg: &Config, force: bool) -> Result<()> {
         match self.platform.audio.sessions() {
-            Ok(v) => self.sessions = v,
+            Ok(v) => {
+                self.sessions = v;
+                self.last_audio_err = None;
+            }
             Err(e) => {
-                warn!("audio sessions: {e:#}");
+                let msg = format!("{e:#}");
+                if self.last_audio_err.as_deref() != Some(msg.as_str()) {
+                    warn!("audio sessions: {msg}");
+                    self.last_audio_err = Some(msg);
+                }
                 return Ok(());
+            }
+        }
+        {
+            let apps: Vec<String> = self.sessions.iter().filter(|s| s.kind == SessionKind::App).map(|s| s.exe.clone()).collect();
+            let mut st = self.status.lock().unwrap();
+            if st.apps != apps {
+                st.apps = apps;
             }
         }
         let prof = cfg.profile_for(self.foreground.as_deref()).clone();

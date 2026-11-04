@@ -12,19 +12,43 @@
  */
 #define _DEFAULT_SOURCE
 #include <errno.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <direct.h>
+typedef SOCKET sock_t;
+#define BAD_SOCK INVALID_SOCKET
+#define sock_close closesocket
+#define SOCK_WOULDBLOCK() (WSAGetLastError() == WSAEWOULDBLOCK)
+#define MSG_NOSIGNAL 0
+static void sleep_ms(unsigned ms) { Sleep(ms); }
+static void set_nonblock(sock_t s) { u_long one = 1; ioctlsocket(s, FIONBIO, &one); }
+static void make_dir(const char *d) { _mkdir(d); }
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
+typedef int sock_t;
+#define BAD_SOCK (-1)
+#define sock_close close
+#define SOCK_WOULDBLOCK() (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+static void sleep_ms(unsigned ms) { usleep(ms * 1000); }
+static void set_nonblock(sock_t s) { fcntl(s, F_SETFL, O_NONBLOCK); }
+static void make_dir(const char *d) { mkdir(d, 0755); }
+#endif
 
+#define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
 #include "lvgl.h"
@@ -33,29 +57,33 @@
 #include "dcc_proto.h"
 #include "dcc_ui.h"
 
-static int listen_fd = -1, client_fd = -1;
+static sock_t listen_fd = BAD_SOCK, client_fd = BAD_SOCK;
 static volatile int running = 1;
 static const char *shots_dir;
 static bool headless;
 
 static uint32_t now_ms(void)
 {
+#ifdef _WIN32
+    return (uint32_t)GetTickCount64();
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint32_t)(ts.tv_sec * 1000ull + ts.tv_nsec / 1000000ull);
+#endif
 }
 
 /* ---------------- TCP link ---------------- */
 
 static void link_send(const uint8_t *data, size_t len)
 {
-    if (client_fd < 0) return;
+    if (client_fd == BAD_SOCK) return;
     while (len) {
-        ssize_t n = send(client_fd, data, len, MSG_NOSIGNAL);
+        int n = (int)send(client_fd, (const char *)data, (int)len, MSG_NOSIGNAL);
         if (n < 0) {
-            if (errno == EAGAIN || errno == EINTR) { usleep(200); continue; }
-            close(client_fd);
-            client_fd = -1;
+            if (SOCK_WOULDBLOCK()) { sleep_ms(1); continue; }
+            sock_close(client_fd);
+            client_fd = BAD_SOCK;
             dcc_app_link_down();
             return;
         }
@@ -66,40 +94,47 @@ static void link_send(const uint8_t *data, size_t len)
 
 static void link_open(const char *bind_addr, int port)
 {
+#ifdef _WIN32
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
     listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
-    setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port) };
     inet_pton(AF_INET, bind_addr, &a.sin_addr);
     if (bind(listen_fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(listen_fd, 1) < 0) {
         perror("listen");
         exit(1);
     }
-    fcntl(listen_fd, F_SETFL, O_NONBLOCK);
+    set_nonblock(listen_fd);
     printf("[sim] device link listening on %s:%d\n", bind_addr, port);
+    fflush(stdout);
 }
 
 static void link_poll(void)
 {
-    if (client_fd < 0) {
-        int fd = accept(listen_fd, NULL, NULL);
-        if (fd >= 0) {
-            fcntl(fd, F_SETFL, O_NONBLOCK);
+    if (client_fd == BAD_SOCK) {
+        sock_t fd = accept(listen_fd, NULL, NULL);
+        if (fd != BAD_SOCK) {
+            set_nonblock(fd);
             int one = 1;
-            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
             client_fd = fd;
             printf("[sim] PC connected\n");
+            fflush(stdout);
         }
         return;
     }
     static uint8_t buf[65536];
     for (;;) {
-        ssize_t n = recv(client_fd, buf, sizeof buf, 0);
+        int n = (int)recv(client_fd, (char *)buf, sizeof buf, 0);
         if (n > 0) { dcc_app_rx(buf, (size_t)n); continue; }
-        if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        if (n == 0 || !SOCK_WOULDBLOCK()) {
             printf("[sim] PC disconnected\n");
-            close(client_fd);
-            client_fd = -1;
+            fflush(stdout);
+            sock_close(client_fd);
+            client_fd = BAD_SOCK;
             dcc_app_link_down();
         }
         break;
@@ -254,7 +289,8 @@ int main(int argc, char **argv)
         else { printf("unknown option %s\n", argv[i]); return 2; }
     }
     signal(SIGINT, on_sigint);
-    if (shots_dir) mkdir(shots_dir, 0755);
+    SDL_SetMainReady();
+    if (shots_dir) make_dir(shots_dir);
 
     lv_init();
     lv_tick_set_cb(now_ms);
@@ -285,8 +321,8 @@ int main(int argc, char **argv)
         dcc_app_tick();
         uint32_t wait = lv_timer_handler();
         if (shots_dir) shots_step();
-        usleep((wait > 5 ? 5 : wait) * 1000);
+        sleep_ms(wait > 5 ? 5 : wait);
     }
-    if (client_fd >= 0) close(client_fd);
+    if (client_fd != BAD_SOCK) sock_close(client_fd);
     return 0;
 }

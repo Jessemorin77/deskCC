@@ -1,0 +1,34 @@
+lvgl/CMakeFiles/lvgl.dir/src/misc/lv_rb.c.obj: \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/lv_rb.c \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/lv_rb_private.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/lv_rb.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/lv_types.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../lv_conf_internal.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../lv_conf_kconfig.h \
+ /home/claude/deskcc/firmware/sim/lv_conf.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stdint.h \
+ /usr/share/mingw-w64/include/stdint.h \
+ /usr/share/mingw-w64/include/crtdefs.h \
+ /usr/share/mingw-w64/include/corecrt.h \
+ /usr/share/mingw-w64/include/_mingw.h \
+ /usr/share/mingw-w64/include/_mingw_mac.h \
+ /usr/share/mingw-w64/include/_mingw_secapi.h \
+ /usr/share/mingw-w64/include/vadefs.h \
+ /usr/share/mingw-w64/include/sdks/_mingw_ddk.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stddef.h \
+ /usr/share/mingw-w64/include/stddef.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stdbool.h \
+ /usr/share/mingw-w64/include/inttypes.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/limits.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/syslimits.h \
+ /usr/share/mingw-w64/include/limits.h \
+ /usr/lib/gcc/x86_64-w64-mingw32/13-win32/include/stdarg.h \
+ /usr/share/mingw-w64/include/stdarg.h \
+ /usr/share/mingw-w64/include/_mingw_stdarg.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/lv_assert.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/lv_log.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../stdlib/lv_mem.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../stdlib/../lv_conf_internal.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../stdlib/lv_string.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../stdlib/../misc/lv_types.h \
+ /home/claude/deskcc/firmware/third_party/lvgl/src/misc/../stdlib/lv_string.h

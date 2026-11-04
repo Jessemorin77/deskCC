@@ -1,0 +1,3 @@
+/usr/bin/cmake -E rm -f CMakeFiles/deskcc-sim.dir/objects.a
+/usr/bin/x86_64-w64-mingw32-ar qc CMakeFiles/deskcc-sim.dir/objects.a @CMakeFiles/deskcc-sim.dir/objects1.rsp
+/usr/bin/x86_64-w64-mingw32-gcc -O3 -DNDEBUG -static-libgcc -static -Wl,--whole-archive CMakeFiles/deskcc-sim.dir/objects.a -Wl,--no-whole-archive -o deskcc-sim.exe -Wl,--out-implib,libdeskcc-sim.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles/deskcc-sim.dir/linkLibs.rsp

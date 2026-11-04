@@ -143,7 +143,12 @@ impl AudioBackend for WinAudio {
         }
         // group app sessions by exe (Chrome, Discord etc. open several)
         let mut by_exe: BTreeMap<String, AudioSession> = BTreeMap::new();
-        for (exe, vol, active) in self.app_sessions()? {
+        // no output device (e.g. headset unplugged) -> no app sessions, but master/mic may still exist
+        let apps = self.app_sessions().unwrap_or_default();
+        if v.is_empty() && apps.is_empty() {
+            return Err(anyhow!("no audio devices found"));
+        }
+        for (exe, vol, active) in apps {
             let key = format!("app:{}", exe.to_ascii_lowercase());
             let (volume, muted) = unsafe {
                 (vol.GetMasterVolume().unwrap_or(1.0), vol.GetMute().map(|b| b.as_bool()).unwrap_or(false))

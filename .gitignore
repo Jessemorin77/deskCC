@@ -1,0 +1,8 @@
+/target
+firmware/third_party/
+firmware/sim/build/
+host/app/node_modules/
+host/app/dist/
+host/app/src-tauri/target/
+host/app/src-tauri/gen/
+*.bmp

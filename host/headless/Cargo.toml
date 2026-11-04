@@ -1,0 +1,12 @@
+[package]
+name = "deskcc-headless"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DeskCC host without a UI: runs the engine in a console (testing, or for people who don't want the tray app)"
+
+[dependencies]
+deskcc-core = { path = "../core" }
+anyhow = "1"
+log = "0.4"
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }

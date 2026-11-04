@@ -1,0 +1,750 @@
+//! The host engine: keeps the device in sync with the PC and turns knob/key/touch input into actions.
+//!
+//! Runs on its own thread. Backends are created on that thread (COM on Windows needs that).
+//! Nothing here creates windows, sends keystrokes or touches the foreground window.
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
+use deskcc_proto as p;
+use log::{debug, info, warn};
+
+use crate::art;
+use crate::backend::*;
+use crate::config::{icon_code, Binding, Config, Target};
+use crate::transport::{self, Link};
+
+const STATS_EVERY: Duration = Duration::from_millis(500);
+const SESSIONS_EVERY: Duration = Duration::from_millis(500);
+const MEDIA_EVERY: Duration = Duration::from_millis(1000);
+const NP_RESYNC: Duration = Duration::from_secs(5);
+const FOCUS_EVERY: Duration = Duration::from_millis(1000);
+const PING_EVERY: Duration = Duration::from_secs(2);
+const TIME_EVERY: Duration = Duration::from_secs(30);
+const RX_TIMEOUT: Duration = Duration::from_secs(6);
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Status {
+    pub connected: bool,
+    pub link: String,
+    pub device: String,
+    pub profile: String,
+    pub foreground: String,
+    pub mic_muted: bool,
+    pub last_error: Option<String>,
+}
+
+pub enum Control {
+    Reload(Config),
+    Stop,
+}
+
+pub struct EngineHandle {
+    pub control: Sender<Control>,
+    pub status: Arc<Mutex<Status>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EngineHandle {
+    pub fn stop(mut self) {
+        let _ = self.control.send(Control::Stop);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Start the engine. `make_platform` runs on the engine thread.
+pub fn spawn<F>(cfg: Config, make_platform: F) -> EngineHandle
+where
+    F: FnOnce() -> Platform + Send + 'static,
+{
+    let (tx, rx) = mpsc::channel();
+    let status = Arc::new(Mutex::new(Status::default()));
+    let st = status.clone();
+    let thread = thread::Builder::new()
+        .name("deskcc-engine".into())
+        .spawn(move || {
+            let platform = make_platform();
+            run(cfg, platform, rx, st);
+        })
+        .expect("spawn engine thread");
+    EngineHandle { control: tx, status, thread: Some(thread) }
+}
+
+enum Event {
+    Dev(p::DevMsg),
+    Closed,
+}
+
+fn run(mut cfg: Config, mut platform: Platform, control: Receiver<Control>, status: Arc<Mutex<Status>>) {
+    let mut sleep_ms = 250;
+    loop {
+        // drain control
+        loop {
+            match control.try_recv() {
+                Ok(Control::Stop) => return,
+                Ok(Control::Reload(c)) => cfg = c,
+                Err(_) => break,
+            }
+        }
+        match transport::open(&cfg.link) {
+            Ok(link) => {
+                sleep_ms = 250;
+                info!("connected: {}", link.description);
+                let mut s = Session::new(link, &mut platform, &cfg, status.clone());
+                let stop = s.run(&control, &mut cfg);
+                s.link.close();
+                {
+                    let mut st = status.lock().unwrap();
+                    st.connected = false;
+                }
+                info!("disconnected");
+                if stop {
+                    return;
+                }
+            }
+            Err(e) => {
+                let msg = format!("{e:#}");
+                debug!("link: {msg}");
+                status.lock().unwrap().last_error = Some(msg);
+                // back off up to 2 s, still responsive to Stop
+                let deadline = Instant::now() + Duration::from_millis(sleep_ms);
+                while Instant::now() < deadline {
+                    match control.recv_timeout(Duration::from_millis(100)) {
+                        Ok(Control::Stop) => return,
+                        Ok(Control::Reload(c)) => cfg = c,
+                        Err(_) => {}
+                    }
+                }
+                sleep_ms = (sleep_ms * 2).min(2000);
+            }
+        }
+    }
+}
+
+struct Session<'a> {
+    link: Link,
+    platform: &'a mut Platform,
+    status: Arc<Mutex<Status>>,
+    events: Receiver<Event>,
+    seq: u8,
+    ids: HashMap<String, u16>,
+    next_id: u16,
+    sessions: Vec<AudioSession>,
+    sent_sessions: Vec<p::Session>,
+    profile: String,
+    foreground: Option<String>,
+    left_key: Option<String>,
+    right_key: Option<String>,
+    np_sent: Option<p::NowPlaying>,
+    np_sent_at: Instant,
+    art_key: String,
+    device_tab: u8,
+    long_fired: [bool; 5],
+    last_rx: Instant,
+    next_media: Instant,
+}
+
+impl<'a> Session<'a> {
+    fn new(mut link: Link, platform: &'a mut Platform, cfg: &Config, status: Arc<Mutex<Status>>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let reader = std::mem::replace(&mut link.reader, Box::new(std::io::empty()));
+        spawn_reader(reader, tx);
+        {
+            let mut st = status.lock().unwrap();
+            st.link = link.description.clone();
+            st.last_error = None;
+        }
+        let now = Instant::now();
+        let _ = cfg;
+        Self {
+            link,
+            platform,
+            status,
+            events: rx,
+            seq: 0,
+            ids: HashMap::new(),
+            next_id: 1,
+            sessions: vec![],
+            sent_sessions: vec![],
+            profile: String::new(),
+            foreground: None,
+            left_key: None,
+            right_key: None,
+            np_sent: None,
+            np_sent_at: now,
+            art_key: String::new(),
+            device_tab: 0,
+            long_fired: [false; 5],
+            last_rx: now,
+            next_media: now,
+        }
+    }
+
+    fn send(&mut self, m: &p::HostMsg) -> Result<()> {
+        let bytes = p::encode_host(m, self.seq);
+        self.seq = self.seq.wrapping_add(1);
+        self.link.writer.write_all(&bytes)?;
+        Ok(())
+    }
+
+    /// Returns true if the engine should stop entirely.
+    fn run(&mut self, control: &Receiver<Control>, cfg: &mut Config) -> bool {
+        if let Err(e) = self.handshake(cfg) {
+            warn!("handshake: {e:#}");
+            return false;
+        }
+        let mut t_stats = Instant::now();
+        let mut t_sessions = Instant::now();
+        let mut t_focus = Instant::now();
+        let mut t_ping = Instant::now();
+        let mut t_time = Instant::now();
+        let mut nonce = 0u32;
+        loop {
+            match control.try_recv() {
+                Ok(Control::Stop) => return true,
+                Ok(Control::Reload(c)) => {
+                    *cfg = c;
+                    self.profile.clear(); // force resend
+                    let _ = self.send_shortcuts(cfg);
+                    let _ = self.update_focus(cfg);
+                }
+                Err(_) => {}
+            }
+            match self.events.recv_timeout(Duration::from_millis(20)) {
+                Ok(Event::Dev(m)) => {
+                    self.last_rx = Instant::now();
+                    if let Err(e) = self.handle(m, cfg) {
+                        warn!("handling device message: {e:#}");
+                    }
+                }
+                Ok(Event::Closed) => return false,
+                Err(RecvTimeoutError::Disconnected) => return false,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let now = Instant::now();
+            let res: Result<()> = (|| {
+                if now.duration_since(t_stats) >= STATS_EVERY {
+                    t_stats = now;
+                    self.send_stats()?;
+                }
+                if now.duration_since(t_sessions) >= SESSIONS_EVERY {
+                    t_sessions = now;
+                    self.sync_sessions(cfg, false)?;
+                }
+                if now >= self.next_media {
+                    self.next_media = now + MEDIA_EVERY;
+                    self.sync_media(false)?;
+                }
+                if now.duration_since(t_focus) >= FOCUS_EVERY {
+                    t_focus = now;
+                    self.update_focus(cfg)?;
+                }
+                if now.duration_since(t_ping) >= PING_EVERY {
+                    t_ping = now;
+                    nonce = nonce.wrapping_add(1);
+                    self.send(&p::HostMsg::Ping { nonce })?;
+                }
+                if now.duration_since(t_time) >= TIME_EVERY {
+                    t_time = now;
+                    self.send_time()?;
+                }
+                Ok(())
+            })();
+            if let Err(e) = res {
+                warn!("link write failed: {e:#}");
+                return false;
+            }
+            if now.duration_since(self.last_rx) > RX_TIMEOUT {
+                warn!("device stopped responding");
+                return false;
+            }
+        }
+    }
+
+    fn handshake(&mut self, cfg: &Config) -> Result<()> {
+        let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "PC".into());
+        self.send(&p::HostMsg::Hello { proto: p::PROTO_VERSION, host })?;
+        // wait briefly for DeviceHello, keep anything else for later
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            match self.events.recv_timeout(Duration::from_millis(50)) {
+                Ok(Event::Dev(p::DevMsg::DeviceHello { proto, fw, hw })) => {
+                    if proto != p::PROTO_VERSION {
+                        warn!("device protocol v{proto}, host v{}", p::PROTO_VERSION);
+                    }
+                    let mut st = self.status.lock().unwrap();
+                    st.device = format!("{hw} (fw {fw})");
+                    st.connected = true;
+                    break;
+                }
+                Ok(Event::Dev(_)) => {}
+                Ok(Event::Closed) => anyhow::bail!("closed during handshake"),
+                Err(_) => {}
+            }
+        }
+        self.last_rx = Instant::now();
+        self.status.lock().unwrap().connected = true;
+        self.send_time()?;
+        self.update_focus(cfg)?;
+        self.send_shortcuts(cfg)?;
+        self.sync_sessions(cfg, true)?;
+        self.send_mic()?;
+        self.send_stats()?;
+        self.sync_media(true)?;
+        Ok(())
+    }
+
+    // ---------------- outgoing state ----------------
+
+    fn send_time(&mut self) -> Result<()> {
+        let utc = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let off = local_utc_offset_min();
+        let local = utc + off as i64 * 60;
+        self.send(&p::HostMsg::Time { unix: local.max(0) as u32, tz_offset_min: off })
+    }
+
+    fn send_stats(&mut self) -> Result<()> {
+        let s = self.platform.stats.sample();
+        let t = |v: Option<f32>| v.map_or(p::NO_TEMP, |v| v.round().clamp(-127.0, 127.0) as i8);
+        self.send(&p::HostMsg::Stats(p::Stats {
+            cpu_pct: s.cpu_pct.round().clamp(0.0, 100.0) as u8,
+            ram_used_mb: s.ram_used_mb.min(u32::MAX as u64) as u32,
+            ram_total_mb: s.ram_total_mb.min(u32::MAX as u64) as u32,
+            net_down_kbps: s.net_down_kbps.min(u32::MAX as u64) as u32,
+            net_up_kbps: s.net_up_kbps.min(u32::MAX as u64) as u32,
+            gpu_pct: s.gpu_pct.map_or(p::NO_GPU, |v| v.round().clamp(0.0, 100.0) as u8),
+            cpu_temp_c: t(s.cpu_temp_c),
+            gpu_temp_c: t(s.gpu_temp_c),
+        }))
+    }
+
+    fn send_shortcuts(&mut self, cfg: &Config) -> Result<()> {
+        let list = cfg
+            .shortcuts
+            .iter()
+            .enumerate()
+            .take(12)
+            .map(|(i, s)| p::Shortcut {
+                id: i as u8,
+                flags: s.steals_focus as u8,
+                icon: icon_code(&s.icon),
+                label: s.label.clone(),
+            })
+            .collect();
+        self.send(&p::HostMsg::Shortcuts(list))
+    }
+
+    fn send_mic(&mut self) -> Result<()> {
+        let muted = self.sessions.iter().find(|s| s.kind == SessionKind::Mic).map_or(false, |s| s.muted);
+        self.status.lock().unwrap().mic_muted = muted;
+        self.send(&p::HostMsg::Mic { muted })
+    }
+
+    fn id_for(&mut self, key: &str) -> u16 {
+        if let Some(id) = self.ids.get(key) {
+            return *id;
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.ids.insert(key.to_string(), id);
+        id
+    }
+
+    fn key_for_id(&self, id: u16) -> Option<String> {
+        self.ids.iter().find(|(_, v)| **v == id).map(|(k, _)| k.clone())
+    }
+
+    fn resolve(&self, t: &Target) -> Option<String> {
+        let has = |k: &str| self.sessions.iter().any(|s| s.key == k);
+        match t {
+            Target::Master => Some("master".into()),
+            Target::Mic => Some("mic".into()),
+            Target::App(exe) => {
+                let k = format!("app:{}", exe.to_ascii_lowercase());
+                has(&k).then_some(k)
+            }
+            Target::GameOrMaster => {
+                let fg = self.foreground.as_ref().map(|e| format!("app:{}", e.to_ascii_lowercase()));
+                match fg {
+                    Some(k) if has(&k) => Some(k),
+                    _ => Some("master".into()),
+                }
+            }
+        }
+    }
+
+    fn display_name(s: &AudioSession) -> String {
+        match s.kind {
+            SessionKind::Master => "Master".into(),
+            SessionKind::Mic => "Mic".into(),
+            SessionKind::App if !s.exe.is_empty() && !s.display.eq_ignore_ascii_case(&s.exe) => format!("{} - {}", s.exe, s.display),
+            SessionKind::App => s.display.clone(),
+        }
+    }
+
+    /// Re-read audio sessions; send if anything changed (or `force`).
+    fn sync_sessions(&mut self, cfg: &Config, force: bool) -> Result<()> {
+        match self.platform.audio.sessions() {
+            Ok(v) => self.sessions = v,
+            Err(e) => {
+                warn!("audio sessions: {e:#}");
+                return Ok(());
+            }
+        }
+        let prof = cfg.profile_for(self.foreground.as_deref()).clone();
+        self.left_key = Target::parse(&prof.left_knob).ok().and_then(|t| self.resolve(&t));
+        self.right_key = Target::parse(&prof.right_knob).ok().and_then(|t| self.resolve(&t));
+
+        // order: master, left target, right target, other apps by name, mic last
+        let mut list: Vec<AudioSession> = self.sessions.clone();
+        let rank = |s: &AudioSession, l: &Option<String>, r: &Option<String>| -> (u8, String) {
+            let k = Some(s.key.clone());
+            let r0 = match s.kind {
+                SessionKind::Master => 0,
+                SessionKind::Mic => 9,
+                _ if k == *l => 1,
+                _ if k == *r => 2,
+                _ => 3,
+            };
+            (r0, s.display.to_ascii_lowercase())
+        };
+        let (l, r) = (self.left_key.clone(), self.right_key.clone());
+        list.sort_by_key(|s| rank(s, &l, &r));
+
+        let mut out = Vec::with_capacity(list.len());
+        for s in list.iter().take(32) {
+            let id = self.id_for(&s.key);
+            let mut flags = 0u8;
+            if s.muted { flags |= p::sflag::MUTED; }
+            if s.kind == SessionKind::Master { flags |= p::sflag::MASTER; }
+            if s.kind == SessionKind::Mic { flags |= p::sflag::MIC; }
+            if s.active { flags |= p::sflag::ACTIVE; }
+            let knob = if Some(&s.key) == self.left_key.as_ref() {
+                p::knob::LEFT
+            } else if Some(&s.key) == self.right_key.as_ref() {
+                p::knob::RIGHT
+            } else {
+                p::knob::NONE
+            };
+            out.push(p::Session { id, flags, volume: (s.volume * 100.0).round().clamp(0.0, 100.0) as u8, knob, name: Self::display_name(s) });
+        }
+        if force || out != self.sent_sessions {
+            let mic_changed = {
+                let old = self.sent_sessions.iter().find(|s| s.flags & p::sflag::MIC != 0).map(|s| s.flags & p::sflag::MUTED);
+                let new = out.iter().find(|s| s.flags & p::sflag::MIC != 0).map(|s| s.flags & p::sflag::MUTED);
+                old != new
+            };
+            self.send(&p::HostMsg::Sessions(out.clone()))?;
+            self.sent_sessions = out;
+            if mic_changed && !force {
+                self.send_mic()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn update_focus(&mut self, cfg: &Config) -> Result<()> {
+        let fg = self.platform.focus.foreground_exe();
+        let changed_fg = fg != self.foreground;
+        self.foreground = fg;
+        let name = cfg.profile_for(self.foreground.as_deref()).name.clone();
+        if name != self.profile {
+            info!("profile -> {name}");
+            self.profile = name.clone();
+            self.send(&p::HostMsg::Profile { name: name.clone() })?;
+            self.sync_sessions(cfg, true)?;
+        } else if changed_fg {
+            self.sync_sessions(cfg, false)?; // game_or_master target may have moved
+        }
+        let mut st = self.status.lock().unwrap();
+        st.profile = name;
+        st.foreground = self.foreground.clone().unwrap_or_default();
+        Ok(())
+    }
+
+    fn sync_media(&mut self, force: bool) -> Result<()> {
+        let info = match self.platform.media.now_playing() {
+            Ok(i) => i,
+            Err(e) => {
+                debug!("media: {e:#}");
+                None
+            }
+        };
+        let np = match &info {
+            Some(i) => p::NowPlaying {
+                state: if i.playing { p::play::PLAYING } else { p::play::PAUSED },
+                pos_s: i.position_s.min(u16::MAX as u32) as u16,
+                dur_s: i.duration_s.min(u16::MAX as u32) as u16,
+                art_id: art::art_id(&i.art_key),
+                title: i.title.clone(),
+                artist: i.artist.clone(),
+                album: i.album.clone(),
+                source: i.source.clone(),
+            },
+            None => p::NowPlaying::default(),
+        };
+        let same_track = self.np_sent.as_ref().map_or(false, |o| {
+            o.state == np.state && o.title == np.title && o.artist == np.artist && o.art_id == np.art_id && o.dur_s == np.dur_s
+        });
+        if force || !same_track || self.np_sent_at.elapsed() >= NP_RESYNC {
+            self.send(&p::HostMsg::NowPlaying(np.clone()))?;
+            self.np_sent = Some(np);
+            self.np_sent_at = Instant::now();
+        }
+        if let Some(i) = info {
+            if force || i.art_key != self.art_key {
+                self.art_key = i.art_key.clone();
+                self.send_art()?;
+            }
+        } else {
+            self.art_key.clear();
+        }
+        Ok(())
+    }
+
+    fn send_art(&mut self) -> Result<()> {
+        let bytes = match self.platform.media.artwork() {
+            Ok(Some(b)) => b,
+            Ok(None) => return Ok(()),
+            Err(e) => {
+                debug!("artwork: {e:#}");
+                return Ok(());
+            }
+        };
+        let id = art::art_id(&self.art_key);
+        for (slot, px) in [(p::art::SLOT_SMALL, p::art::SMALL_PX), (p::art::SLOT_LARGE, p::art::LARGE_PX)] {
+            let data = match art::to_rgb565_square(&bytes, px as u32) {
+                Ok(d) => d,
+                Err(e) => {
+                    warn!("artwork decode: {e:#}");
+                    return Ok(());
+                }
+            };
+            self.send(&p::HostMsg::ArtBegin { art_id: id, slot, width: px, height: px, format: p::art::FMT_RGB565, total_len: data.len() as u32 })?;
+            for (i, chunk) in data.chunks(p::art::CHUNK).enumerate() {
+                self.send(&p::HostMsg::ArtChunk { art_id: id, slot, offset: (i * p::art::CHUNK) as u32, data: chunk.to_vec() })?;
+            }
+        }
+        Ok(())
+    }
+
+    // ---------------- incoming ----------------
+
+    fn handle(&mut self, m: p::DevMsg, cfg: &Config) -> Result<()> {
+        debug!("device: {m:?}");
+        match m {
+            p::DevMsg::DeviceHello { .. } => {}
+            p::DevMsg::Pong { .. } => {}
+            p::DevMsg::Log { text } => info!("device log: {text}"),
+            p::DevMsg::Tab { tab } => self.device_tab = tab,
+            p::DevMsg::ArtRequest { .. } => self.send_art()?,
+            p::DevMsg::Input { source, kind, delta } => self.input(source, kind, delta, cfg)?,
+            p::DevMsg::Action(a) => match a {
+                p::Action::SetVolume { session, volume } => {
+                    if let Some(k) = self.key_for_id(session) {
+                        self.platform.audio.set_volume(&k, volume.min(100) as f32 / 100.0)?;
+                        self.sync_sessions(cfg, false)?;
+                    }
+                }
+                p::Action::ToggleMute { session } => {
+                    if let Some(k) = self.key_for_id(session) {
+                        self.toggle_mute(&k, cfg, false)?;
+                    }
+                }
+                p::Action::Media { cmd } => self.media(match cmd {
+                    p::media::NEXT => MediaCmd::Next,
+                    p::media::PREV => MediaCmd::Prev,
+                    _ => MediaCmd::Toggle,
+                })?,
+                p::Action::Shortcut { id } => self.shortcut(id as usize, cfg),
+                p::Action::MicToggle => self.toggle_mute("mic", cfg, true)?,
+            },
+        }
+        Ok(())
+    }
+
+    fn input(&mut self, source: u8, kind: u8, delta: i8, cfg: &Config) -> Result<()> {
+        let prof = cfg.profile_for(self.foreground.as_deref()).clone();
+        let src = source as usize;
+        if src >= 5 {
+            return Ok(());
+        }
+        match kind {
+            p::kind::ROTATE => {
+                // (v1.1: on the WebView tab the right knob will scroll the page instead)
+                let key = if source == p::source::KNOB_L { self.left_key.clone() } else { self.right_key.clone() };
+                let target_str = if source == p::source::KNOB_L { &prof.left_knob } else { &prof.right_knob };
+                match key {
+                    Some(k) => self.nudge(&k, delta as i32 * cfg.volume_step as i32, cfg)?,
+                    None => {
+                        let name = match Target::parse(target_str) {
+                            Ok(Target::App(exe)) => format!("{} not running", pretty_exe(&exe)),
+                            _ => "Nothing to control".into(),
+                        };
+                        self.send(&p::HostMsg::Hud { session_id: 0, volume: 0, flags: 0, name })?;
+                    }
+                }
+            }
+            p::kind::PRESS => self.long_fired[src] = false,
+            p::kind::LONG => {
+                self.long_fired[src] = true;
+                let b = match source {
+                    p::source::KEY1 => &prof.key1_long,
+                    p::source::KEY2 => &prof.key2_long,
+                    p::source::KEY3 => &prof.key3_long,
+                    _ => return Ok(()),
+                };
+                self.binding(&Binding::parse(b)?, source, cfg)?;
+            }
+            p::kind::RELEASE if !self.long_fired[src] => {
+                let b = match source {
+                    p::source::KNOB_L => &prof.left_press,
+                    p::source::KNOB_R => &prof.right_press,
+                    p::source::KEY1 => &prof.key1,
+                    p::source::KEY2 => &prof.key2,
+                    _ => &prof.key3,
+                };
+                self.binding(&Binding::parse(b)?, source, cfg)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn binding(&mut self, b: &Binding, source: u8, cfg: &Config) -> Result<()> {
+        match b {
+            Binding::None => {}
+            Binding::Tab(t) => {
+                self.device_tab = *t;
+                self.send(&p::HostMsg::SetTab { tab: *t })?;
+            }
+            Binding::TabCycle => {
+                let t = (self.device_tab + 1) % 4; // Home, Volumes, System, Music (WebView in v1.1)
+                self.device_tab = t;
+                self.send(&p::HostMsg::SetTab { tab: t })?;
+            }
+            Binding::MicToggle => self.toggle_mute("mic", cfg, true)?,
+            Binding::Media(c) => self.media(*c)?,
+            Binding::Shortcut(i) => self.shortcut(*i as usize, cfg),
+            Binding::MuteTarget => {
+                let key = if source == p::source::KNOB_L { self.left_key.clone() } else { self.right_key.clone() };
+                if let Some(k) = key {
+                    self.toggle_mute(&k, cfg, false)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn session(&self, key: &str) -> Option<&AudioSession> {
+        self.sessions.iter().find(|s| s.key == key)
+    }
+
+    fn nudge(&mut self, key: &str, delta_pct: i32, cfg: &Config) -> Result<()> {
+        // read fresh so rapid detents accumulate correctly
+        if let Ok(v) = self.platform.audio.sessions() {
+            self.sessions = v;
+        }
+        let Some(s) = self.session(key).cloned() else { return Ok(()) };
+        let cur = (s.volume * 100.0).round() as i32;
+        let new = (cur + delta_pct).clamp(0, 100);
+        self.platform.audio.set_volume(key, new as f32 / 100.0)?;
+        self.sync_sessions(cfg, false)?;
+        self.hud(key)
+    }
+
+    fn toggle_mute(&mut self, key: &str, cfg: &Config, is_mic: bool) -> Result<()> {
+        let Some(s) = self.session(key).cloned() else { return Ok(()) };
+        self.platform.audio.set_mute(key, !s.muted)?;
+        self.sync_sessions(cfg, false)?;
+        if is_mic || s.kind == SessionKind::Mic {
+            self.send_mic()?;
+        }
+        self.hud(key)
+    }
+
+    fn hud(&mut self, key: &str) -> Result<()> {
+        let Some(s) = self.session(key).cloned() else { return Ok(()) };
+        let id = self.id_for(key);
+        let name = match s.kind {
+            SessionKind::Master => "Master volume".to_string(),
+            SessionKind::Mic => "Microphone".to_string(),
+            SessionKind::App => s.display.clone(),
+        };
+        self.send(&p::HostMsg::Hud {
+            session_id: id,
+            volume: (s.volume * 100.0).round() as u8,
+            flags: if s.muted { p::sflag::MUTED } else { 0 },
+            name,
+        })
+    }
+
+    fn media(&mut self, c: MediaCmd) -> Result<()> {
+        if let Err(e) = self.platform.media.control(c) {
+            warn!("media control: {e:#}");
+        }
+        // players update asynchronously; re-poll shortly
+        self.next_media = Instant::now() + Duration::from_millis(250);
+        Ok(())
+    }
+
+    fn shortcut(&mut self, idx: usize, cfg: &Config) {
+        let Some(s) = cfg.shortcuts.get(idx) else { return };
+        if s.open.is_empty() {
+            return;
+        }
+        info!("shortcut '{}' -> {}", s.label, s.open);
+        if let Err(e) = open::that_detached(&s.open) {
+            warn!("shortcut '{}': {e}", s.label);
+        }
+    }
+}
+
+fn spawn_reader(mut r: Box<dyn Read + Send>, tx: Sender<Event>) {
+    thread::Builder::new()
+        .name("deskcc-link-rx".into())
+        .spawn(move || {
+            let mut dec = p::FrameDecoder::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => {
+                        let _ = tx.send(Event::Closed);
+                        return;
+                    }
+                    Ok(n) => {
+                        for f in dec.push(&buf[..n]) {
+                            match p::DevMsg::decode(f.msg_type, &f.body) {
+                                Ok(m) => {
+                                    if tx.send(Event::Dev(m)).is_err() {
+                                        return;
+                                    }
+                                }
+                                Err(e) => debug!("bad device message 0x{:02x}: {e:?}", f.msg_type),
+                            }
+                        }
+                    }
+                }
+            }
+        })
+        .expect("spawn reader");
+}
+
+/// Local UTC offset in minutes (Windows: from the OS; elsewhere: TZ offset via `date`-free heuristic).
+pub fn local_utc_offset_min() -> i16 {
+    #[cfg(windows)]
+    {
+        crate::windows::utc_offset_min()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("DESKCC_TZ_OFFSET_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+}

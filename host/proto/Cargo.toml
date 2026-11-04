@@ -1,0 +1,8 @@
+[package]
+name = "deskcc-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DeskCC wire protocol: messages, COBS framing, CRC-16"
+
+[dependencies]

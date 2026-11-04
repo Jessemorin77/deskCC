@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.16)
+project(deskcc_sim C)
+
+set(CMAKE_C_STANDARD 11)
+set(FW ${CMAKE_CURRENT_SOURCE_DIR}/..)
+set(LVGL_DIR ${FW}/third_party/lvgl CACHE PATH "LVGL v9.2 source")
+if(NOT EXISTS ${LVGL_DIR}/lvgl.h)
+  message(FATAL_ERROR "LVGL not found. Run: git clone --depth 1 --branch v9.2.2 https://github.com/lvgl/lvgl.git firmware/third_party/lvgl")
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED sdl2)
+
+# LVGL as a static library using our lv_conf.h
+set(LV_CONF_INCLUDE_SIMPLE ON CACHE BOOL "" FORCE)
+set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "" FORCE)
+set(LV_CONF_BUILD_DISABLE_DEMOS ON CACHE BOOL "" FORCE)
+set(LV_CONF_BUILD_DISABLE_THORVG_INTERNAL ON CACHE BOOL "" FORCE)
+add_subdirectory(${LVGL_DIR} lvgl EXCLUDE_FROM_ALL)
+target_include_directories(lvgl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${SDL2_INCLUDE_DIRS})
+target_link_libraries(lvgl PUBLIC ${SDL2_LIBRARIES})
+
+add_executable(deskcc-sim
+  main.c
+  ${FW}/proto/dcc_proto.c
+  ${FW}/app/dcc_model.c
+  ${FW}/app/dcc_app.c
+  ${FW}/ui/dcc_ui.c
+  ${FW}/ui/dcc_ui_tabs.c
+  ${FW}/ui/dcc_font_clock.c
+  ${FW}/ui/dcc_font_title.c
+)
+target_include_directories(deskcc-sim PRIVATE ${FW}/proto ${FW}/app ${FW}/ui ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(deskcc-sim PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(deskcc-sim PRIVATE lvgl ${SDL2_LIBRARIES} m)

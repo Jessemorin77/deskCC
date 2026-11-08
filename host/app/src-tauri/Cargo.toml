@@ -27,3 +27,8 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[features]
+# Release builds must load the settings UI from inside the exe, not from the dev server.
+# `npm run tauri build` turns this on automatically; plain `cargo build --release` needs --features custom-protocol.
+custom-protocol = ["tauri/custom-protocol"]

@@ -21,6 +21,7 @@ The 5" board has **no 40-pin GPIO header**. Free pins come from three places: th
 - Data: 3.3 V data from IO48. Add a ~330 Ω series resistor on DIN.
 
 **Notes:**
+- **SW1** (slide switch on the board edge) selects where IO47/IO48 go. It must be on the **SPI** side for the J9 socket pins. Firmware logs what the STC8 reads on boot.
 - IO47/IO48 pass through the board's SGM3005 UART/SPI switch. Firmware must select the socket/SPI path.
 - Fallback if that's a problem: IO27/IO28 on J10 (level-shifted).
 - 3.3 V logic only on every signal pin.

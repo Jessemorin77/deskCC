@@ -8,6 +8,8 @@ use anyhow::{anyhow, bail, Context, Result};
 
 /// Espressif's USB vendor ID (TinyUSB default on ESP32-S2/S3/P4).
 pub const ESPRESSIF_VID: u16 = 0x303A;
+/// WCH (CH340/CH343) USB-UART bridge: the CrowPanel P4's "USB1" port, used by prototype firmware v0.
+pub const WCH_VID: u16 = 0x1A86;
 
 pub struct Link {
     pub reader: Box<dyn Read + Send>,
@@ -77,10 +79,14 @@ impl Read for SerialReader {
 }
 
 fn open_serial(name: &str) -> Result<Link> {
-    let port = serialport::new(name, 2_000_000)
+    let mut port = serialport::new(name, 2_000_000)
         .timeout(Duration::from_millis(200))
         .open()
         .with_context(|| format!("opening {name}"))?;
+    // Boards with the ESP auto-download circuit reset / enter the bootloader on DTR/RTS.
+    // Keep both released so opening the port leaves the firmware running.
+    let _ = port.write_data_terminal_ready(false);
+    let _ = port.write_request_to_send(false);
     let w = port.try_clone()?;
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop2 = stop.clone();
@@ -92,19 +98,22 @@ fn open_serial(name: &str) -> Result<Link> {
     })
 }
 
-/// Find the DeskCC device among serial ports: product string "DeskCC", else any Espressif VID port.
+/// Find the DeskCC device among serial ports: product string "DeskCC", else an Espressif VID port,
+/// else a WCH USB-UART (prototype board on its CH340 port).
 pub fn find_device_port() -> Result<String> {
     let ports = serialport::available_ports().context("listing serial ports")?;
-    let mut fallback = None;
+    let (mut esp, mut wch) = (None, None);
     for p in ports {
         if let serialport::SerialPortType::UsbPort(info) = &p.port_type {
             if info.product.as_deref().map_or(false, |s| s.contains("DeskCC")) {
                 return Ok(p.port_name);
             }
-            if info.vid == ESPRESSIF_VID && fallback.is_none() {
-                fallback = Some(p.port_name.clone());
+            if info.vid == ESPRESSIF_VID && esp.is_none() {
+                esp = Some(p.port_name.clone());
+            } else if info.vid == WCH_VID && wch.is_none() {
+                wch = Some(p.port_name.clone());
             }
         }
     }
-    fallback.ok_or_else(|| anyhow!("DeskCC device not found (is it plugged in?)"))
+    esp.or(wch).ok_or_else(|| anyhow!("DeskCC device not found (is it plugged in?)"))
 }

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use anyhow::{anyhow, Result};
-use windows::core::{Interface, PWSTR};
+use windows::core::{w, Interface, PCWSTR, PWSTR};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as GsmtcSession,
     GlobalSystemMediaTransportControlsSessionManager as GsmtcManager,
@@ -310,6 +310,109 @@ impl MediaBackend for WinMedia {
     }
 }
 
+// ============================== GPU ==============================
+
+/// GPU load (any vendor) from the Windows "GPU Engine" performance counters, the same source
+/// Task Manager uses. Sums 3D-engine utilisation across processes.
+struct PdhGpu {
+    query: isize,
+    counter: isize,
+}
+
+impl PdhGpu {
+    fn new() -> Option<Self> {
+        use windows::Win32::System::Performance::*;
+        unsafe {
+            let mut query: isize = 0;
+            if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
+                return None;
+            }
+            let mut counter: isize = 0;
+            if PdhAddEnglishCounterW(query, w!("\\GPU Engine(*engtype_3D)\\Utilization Percentage"), 0, &mut counter) != 0 {
+                let _ = PdhCloseQuery(query);
+                return None;
+            }
+            let _ = PdhCollectQueryData(query); // rate counter: first sample primes it
+            Some(Self { query, counter })
+        }
+    }
+
+    fn sample(&mut self) -> Option<f32> {
+        use windows::Win32::System::Performance::*;
+        unsafe {
+            let (query, counter) = (self.query, self.counter);
+            if PdhCollectQueryData(query) != 0 {
+                return None;
+            }
+            let (mut size, mut count) = (0u32, 0u32);
+            let r = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+            if r != PDH_MORE_DATA || size == 0 {
+                return None;
+            }
+            // buffer of `size` bytes, aligned for the item structs
+            let n = (size as usize).div_ceil(std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
+            let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = vec![std::mem::zeroed(); n];
+            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(buf.as_mut_ptr())) != 0 {
+                return None;
+            }
+            let total: f64 = buf[..count as usize]
+                .iter()
+                .filter(|i| i.FmtValue.CStatus == 0)
+                .map(|i| i.FmtValue.Anonymous.doubleValue)
+                .sum();
+            Some(total.clamp(0.0, 100.0) as f32)
+        }
+    }
+}
+
+impl Drop for PdhGpu {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::System::Performance::PdhCloseQuery(self.query);
+        }
+    }
+}
+
+/// System stats plus GPU: NVIDIA via NVML (load + temperature), otherwise any vendor via PDH (load only).
+pub struct WinStats {
+    base: crate::stats::SysStats,
+    nvml: Option<nvml_wrapper::Nvml>,
+    pdh: Option<PdhGpu>,
+}
+
+impl WinStats {
+    pub fn new() -> Self {
+        let nvml = nvml_wrapper::Nvml::init().ok().filter(|n| n.device_count().map_or(false, |c| c > 0));
+        let pdh = if nvml.is_none() { PdhGpu::new() } else { None };
+        log::info!("GPU stats: {}", if nvml.is_some() { "NVIDIA (NVML)" } else if pdh.is_some() { "Windows counters" } else { "unavailable" });
+        Self { base: crate::stats::SysStats::new(), nvml, pdh }
+    }
+}
+
+impl Default for WinStats {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StatsBackend for WinStats {
+    fn sample(&mut self) -> StatsSample {
+        let mut s = self.base.sample();
+        if let Some(nvml) = &self.nvml {
+            if let Ok(dev) = nvml.device_by_index(0) {
+                s.gpu_pct = dev.utilization_rates().ok().map(|u| u.gpu as f32);
+                s.gpu_temp_c = dev
+                    .temperature(nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu)
+                    .ok()
+                    .map(|t| t as f32);
+            }
+        } else if let Some(p) = &mut self.pdh {
+            s.gpu_pct = p.sample();
+        }
+        s
+    }
+}
+
 // ============================== focus ==============================
 
 pub struct WinFocus;
@@ -334,7 +437,7 @@ pub fn platform() -> Result<Platform> {
     Ok(Platform {
         audio: Box::new(WinAudio::new()?),
         media: Box::new(WinMedia::new()),
-        stats: Box::new(crate::stats::SysStats::new()),
+        stats: Box::new(WinStats::new()),
         focus: Box::new(WinFocus),
     })
 }

@@ -34,11 +34,21 @@ BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 CTRL_S = 25.0                        # control centre along deck
 KNOB_X = 50.0
 KEY_PITCH = 19.05
-RING_OD, RING_ID = 37.0, 23.0        # 12-LED WS2812 ring (nominal)
-RING_POCKET_D = 37.4                 # fit test v0: 38.2 pocket left ~1 mm slop -> snug
-ENC_HOLE_D = 7.4                     # EC11 M7 bushing
-ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 6.0, 2.0, 1.8, 1.6  # v1 was 2.6x2.4: loose  # anti-rotation tab pocket (underside)
-USB_SLOT = (13.0, 7.5, 2.4)          # straight rounded slot for the plug overmold (len, height, corner r)
+# Measured parts (Jesse's caliper, 2026-11-15)
+#   DIYmall 12-LED ring: OD 37.1, ID 22.7, 2.6 total height at an LED, LEDs 4.5 sq, LED band dia 25..34
+#   EC11 (Zelphvt): body 13.6 x 11.7, threads 6.5 dia x 7.0 tall, tab 1.7 x 0.65,
+#                   shaft 13.1 above threads, nut+washer 2.1
+#   Aluminum knob: 14.1 dia x 16.7 tall, shaft goes in 9.3
+#   USB-C plug housing 10.0 x 6.5
+DECK_T = 4.5                         # control-deck thickness (walls stay 2.5): hides the ring + most of the threads
+SKIN = 1.2                           # plastic left over the LEDs (glow windows cut through it)
+RING_OD, RING_ID = 37.1, 22.7
+RING_POCKET_D = 37.4                 # snug on the 37.1 board (fit v1 confirmed)
+RING_HEIGHT = 2.6
+GLOW_R = (13.0, 16.6)                # window band over the LEDs (LED band r 12.5..17.0)
+ENC_HOLE_D = 7.0                     # 6.5 thread
+ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 5.6, 2.0, 1.4, 1.6  # tab 1.7 x 0.65 at the body edge
+USB_SLOT = (11.6, 7.4, 3.0)          # plug housing 10.0 x 6.5 + clearance (len, height, corner r)
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
 
@@ -74,25 +84,21 @@ def board_location():
 
 
 def ring_pocket():
-    """LED ring pocket (from the underside, leaves ~1.2 mm skin) + 4 glow windows. Origin = deck top surface."""
-    p = Pos(0, 0, -WALL + 0.65) * (Cylinder(RING_POCKET_D / 2, 1.3) - Cylinder(RING_ID / 2 - 0.3, 1.3))
-    ring = Cylinder(16.4, 6) - Cylinder(13.8, 6)
+    """Ring pocket from the underside of the thick deck: the whole ring (LEDs up, 2.6 mm) sits inside,
+    LEDs against the 1.2 mm skin, board edge held by the pocket wall. Plus 4 glow windows.
+    Origin = deck top surface."""
+    depth = DECK_T - SKIN
+    p = Pos(0, 0, -DECK_T + depth / 2) * (Cylinder(RING_POCKET_D / 2, depth) - Cylinder(RING_ID / 2 - 0.25, depth))
+    ring = Cylinder(GLOW_R[1], 12) - Cylinder(GLOW_R[0], 12)
     for a in (45, 135, 225, 315):
         ring -= Rot(0, 0, a) * Pos(15, 0, 0) * Box(5, 2.5, 8)
     return p + ring
 
 
-def ring_collar():
-    """Lip under the deck that captures the LED ring PCB when it's mounted LEDs-up (LEDs touch the skin,
-    PCB hangs ~1.9 mm below the deck). Origin = deck top surface."""
-    h = 2.2
-    return Pos(0, 0, -WALL - h / 2 + 0.01) * (Cylinder(RING_POCKET_D / 2 + 1.6, h) - Cylinder(RING_POCKET_D / 2, h))
-
-
 def encoder_cut():
     """M7 bushing hole + blind pocket for the EC11 anti-rotation tab (toward +y)."""
-    hole = Cylinder(ENC_HOLE_D / 2, 10)
-    tab = Pos(0, ENC_TAB_R, -WALL + ENC_TAB_DEPTH / 2 - 0.01) * Box(ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH)
+    hole = Cylinder(ENC_HOLE_D / 2, 20)
+    tab = Pos(0, ENC_TAB_R, -DECK_T + ENC_TAB_DEPTH / 2 - 0.01) * Box(ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH)
     return hole + tab
 
 
@@ -142,16 +148,19 @@ def build_shell():
         x, y, z = board_to_face(0, by, bz)
         shell -= FACE.location * Pos(W / 2, y, z) * Rot(0, 90, 0) * Cylinder(1.3, 12)
 
-    # --- control deck ---
+    # --- control deck: thicken the deck under the controls to DECK_T ---
+    extra = DECK_T - WALL
+    shell += DECK.location * Pos(0, CTRL_S, -WALL - extra / 2 + 0.01) * Box(W - 2 * WALL + 0.4, 44, extra)
+    # --- control deck cuts ---
     for sx in (-KNOB_X, KNOB_X):
         at = DECK.location * Pos(sx, CTRL_S, 0)
         shell -= at * encoder_cut()
         shell -= at * ring_pocket()
-        shell += at * ring_collar()
     for i in (-1, 0, 1):
         at = DECK.location * Pos(i * KEY_PITCH, CTRL_S, 0)
-        shell -= at * Box(14.0, 14.0, 10)                      # MX plate cutout
-        shell -= at * Pos(0, 0, -WALL + 0.5) * Box(16.0, 16.0, 1.0)  # thin to 1.5 mm plate
+        shell -= at * Box(14.0, 14.0, 20)                      # MX plate cutout
+        thin = DECK_T - 1.5                                    # clip relief: leaves the 1.5 mm MX plate
+        shell -= at * Pos(0, 0, -DECK_T + thin / 2 - 0.01) * Box(16.0, 16.0, thin)
 
     # --- base screw bosses ---
     for bx in (-(W / 2 - WALL - 3.5), W / 2 - WALL - 3.5):

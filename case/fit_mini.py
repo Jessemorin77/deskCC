@@ -1,14 +1,13 @@
-"""Minimal re-test of only the features changed in fit v1: encoder + tab pocket, LED ring pocket, USB-C slot.
+"""Minimal re-test of the knob area with measured parts: 4.5 mm deck, full-depth ring pocket, encoder tab.
 Print text-side down, no supports."""
 import sys
 from build123d import *
 import deskcc_case as dc
 
-T = dc.WALL
+T = dc.DECK_T
 plate = Pos(0, 0, -T / 2) * Box(44, 44, T)
 plate -= dc.encoder_cut()
 plate -= dc.ring_pocket()
-plate += dc.ring_collar()
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."

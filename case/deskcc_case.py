@@ -1,4 +1,5 @@
-"""DeskCC enclosure v0 - parametric (build123d).
+"""DeskCC enclosure - parametric (build123d). v1 "sharp": tighter footprint, chamfered edges,
+undercut back, beveled bezel, continuous glow halos.
 
 Side profile: low front deck (knobs + keys) rising into a tilted screen face.
 Parts: shell (top body), base plate, knob x2. Units: mm.
@@ -8,21 +9,23 @@ import math, sys
 from build123d import *
 
 # ---------------- parameters ----------------
-W = 146.0          # overall width
+W = 141.0          # overall width (board 132 + 2 mm gaps + walls)
 WALL = 2.5
-FRONT_H = 18.0     # height of the front edge
-DECK_LEN = 50.0    # length of the control deck along its slope
+FRONT_H = 15.0     # height of the front edge
+DECK_LEN = 44.0    # length of the control deck along its slope
 DECK_ANG = 8.0     # deck slope (deg from horizontal)
-FACE_ANG = 62.0    # screen face angle (deg from horizontal)
-FACE_LEN = 94.0    # screen face length along slope
-TOP_T = 26.0       # thickness of the top cap (perpendicular to face)
+FACE_ANG = 64.0    # screen face angle (deg from horizontal)
+FACE_LEN = 88.0    # screen face length along slope
+TOP_T = 32.0       # thickness of the top cap (perpendicular to face): room for DuPont wires on J9/J11
+BACK_UNDERCUT = 12.0  # back wall leans in toward the bottom (floating look, smaller footprint)
+EDGE_CHAMFER = 2.0  # crisp chamfer on every outside edge
 BASE_T = 2.5
 
 # CrowPanel P4 5" (from Elecrow STEP/brd). Board coords: x 0..132, y 0..80.3,
 # display front at z=-7.3, PCB -1.6..0, parts on back z>0.
 BOARD_W, BOARD_H = 132.0, 80.3
 DISP_T = 5.7                         # display module thickness (front of PCB)
-BOARD_Y0 = 7.0                       # board bottom edge position along face
+BOARD_Y0 = 4.0                       # board bottom edge position along face
 MOUNT_HOLES = [(3, 3), (3, 77.3), (129, 3), (129, 77.3)]
 DISP_CENTER = (66.26, 40.15)         # display module centre (board coords)
 WINDOW = (110.0, 67.0)               # bezel opening (active area 108 x 65 + margin)
@@ -31,8 +34,8 @@ USB_UART = (48.55, 1.11)             # J1 CH340 flash/log port
 BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 
 # Controls
-CTRL_S = 25.0                        # control centre along deck
-KNOB_X = 50.0
+CTRL_S = 22.0                        # control centre along deck
+KNOB_X = 47.3
 KEY_PITCH = 19.05
 # Measured parts (Jesse's caliper, 2026-11-15)
 #   DIYmall 12-LED ring: OD 37.1, ID 22.7, 2.6 total height at an LED, LEDs 4.5 sq, LED band dia 25..34
@@ -47,7 +50,7 @@ RING_POCKET_D = 37.4                 # snug on the 37.1 board (fit v1 confirmed)
 RING_HEIGHT = 2.6
 GLOW_R = (13.0, 16.6)                # window band over the LEDs (LED band r 12.5..17.0)
 ENC_HOLE_D = 7.0                     # 6.5 thread
-ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 5.6, 2.0, 1.4, 1.6  # tab 1.7 x 0.65 at the body edge
+ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 6.3, 2.0, 1.4, 1.6  # fit mini v2: +0.7 outward  # tab 1.7 x 0.65 at the body edge
 USB_SLOT = (11.6, 7.4, 3.0)          # plug housing 10.0 x 6.5 + clearance (len, height, corner r)
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
@@ -59,7 +62,7 @@ def profile_pts():
     C = (B[0] + DECK_LEN * math.cos(d), B[1] + DECK_LEN * math.sin(d))
     D = (C[0] + FACE_LEN * math.cos(f), C[1] + FACE_LEN * math.sin(f))
     E = (D[0] + TOP_T * math.sin(f), D[1] - TOP_T * math.cos(f))
-    F = (E[0], 0.0)
+    F = (E[0] - BACK_UNDERCUT, 0.0)
     return [A, B, C, D, E, F], C
 
 
@@ -89,9 +92,8 @@ def ring_pocket():
     Origin = deck top surface."""
     depth = DECK_T - SKIN
     p = Pos(0, 0, -DECK_T + depth / 2) * (Cylinder(RING_POCKET_D / 2, depth) - Cylinder(RING_ID / 2 - 0.25, depth))
-    ring = Cylinder(GLOW_R[1], 12) - Cylinder(GLOW_R[0], 12)
-    for a in (45, 135, 225, 315):
-        ring -= Rot(0, 0, a) * Pos(15, 0, 0) * Box(5, 2.5, 8)
+    # continuous halo: the centre disc is carried by the full-thickness boss under it (r < ring ID)
+    ring = Pos(0, 0, -SKIN / 2 + 0.01) * (Cylinder(GLOW_R[1], SKIN + 0.4) - Cylinder(GLOW_R[0], SKIN + 0.4))
     return p + ring
 
 
@@ -112,9 +114,9 @@ def build_shell():
     prof = Plane.YZ * Polygon(*PTS, align=None)
     outer = extrude(prof, amount=W / 2, both=True)
     try:
-        outer = fillet(outer.edges().filter_by(Axis.X), radius=3)
+        outer = chamfer(outer.edges(), length=EDGE_CHAMFER)
     except Exception as e:
-        print("fillet(x) skipped:", e)
+        print("chamfer skipped:", e)
     inner_face = offset(prof, amount=-WALL)
     inner = extrude(inner_face, amount=W / 2 - WALL, both=True)
     shell = outer - inner
@@ -126,7 +128,7 @@ def build_shell():
     wy = BOARD_Y0 + DISP_CENTER[1]
     shell -= FACE.location * Pos(wx, wy, 0) * Box(WINDOW[0], WINDOW[1], 3 * WALL)
     shell -= FACE.location * Pos(wx, wy, 0) * extrude(
-        Rectangle(WINDOW[0] + 2.4, WINDOW[1] + 2.4), amount=-1.2, taper=45)
+        Rectangle(WINDOW[0] + 3.2, WINDOW[1] + 3.2), amount=-1.6, taper=45)   # beveled bezel
 
     # --- board standoffs (M3 self-tap, 2.5 mm pilot) ---
     for bx, by in MOUNT_HOLES:

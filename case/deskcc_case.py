@@ -37,7 +37,7 @@ KEY_PITCH = 19.05
 RING_OD, RING_ID = 37.0, 23.0        # 12-LED WS2812 ring (nominal)
 RING_POCKET_D = 37.4                 # fit test v0: 38.2 pocket left ~1 mm slop -> snug
 ENC_HOLE_D = 7.4                     # EC11 M7 bushing
-ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 5.9, 2.6, 2.4, 1.6  # anti-rotation tab pocket (underside)
+ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 6.0, 2.0, 1.8, 1.6  # v1 was 2.6x2.4: loose  # anti-rotation tab pocket (underside)
 USB_SLOT = (13.0, 7.5, 2.4)          # straight rounded slot for the plug overmold (len, height, corner r)
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
@@ -80,6 +80,13 @@ def ring_pocket():
     for a in (45, 135, 225, 315):
         ring -= Rot(0, 0, a) * Pos(15, 0, 0) * Box(5, 2.5, 8)
     return p + ring
+
+
+def ring_collar():
+    """Lip under the deck that captures the LED ring PCB when it's mounted LEDs-up (LEDs touch the skin,
+    PCB hangs ~1.9 mm below the deck). Origin = deck top surface."""
+    h = 2.2
+    return Pos(0, 0, -WALL - h / 2 + 0.01) * (Cylinder(RING_POCKET_D / 2 + 1.6, h) - Cylinder(RING_POCKET_D / 2, h))
 
 
 def encoder_cut():
@@ -140,6 +147,7 @@ def build_shell():
         at = DECK.location * Pos(sx, CTRL_S, 0)
         shell -= at * encoder_cut()
         shell -= at * ring_pocket()
+        shell += at * ring_collar()
     for i in (-1, 0, 1):
         at = DECK.location * Pos(i * KEY_PITCH, CTRL_S, 0)
         shell -= at * Box(14.0, 14.0, 10)                      # MX plate cutout

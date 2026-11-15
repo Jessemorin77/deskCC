@@ -5,10 +5,10 @@ from build123d import *
 import deskcc_case as dc
 
 T = dc.WALL
-plate = Pos(0, 4, -T / 2) * Box(42, 58, T)
+plate = Pos(0, 0, -T / 2) * Box(44, 44, T)
 plate -= dc.encoder_cut()
 plate -= dc.ring_pocket()
-plate -= Pos(0, 26, 0) * dc.usb_slot(10)
+plate += dc.ring_collar()
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."

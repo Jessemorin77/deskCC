@@ -8,14 +8,10 @@ T = dc.WALL
 plate = Pos(0, 0, -T / 2) * Box(100, 46, T)
 top = Pos(0, 0, 0)
 
-# encoder + LED ring (same as deck)
+# encoder (+ anti-rotation tab pocket) + LED ring pocket / glow windows
 k = Pos(-25, 0, 0)
-plate -= k * Cylinder(dc.ENC_HOLE_D / 2, 10)
-plate -= k * Pos(0, 0, -T + 0.65) * (Cylinder(dc.RING_OD / 2 + 0.6, 1.3) - Cylinder(dc.RING_ID / 2 - 0.3, 1.3))
-ring = Cylinder(16.4, 6) - Cylinder(13.8, 6)
-for a in (45, 135, 225, 315):
-    ring -= Rot(0, 0, a) * Pos(15, 0, 0) * Box(5, 2.5, 8)
-plate -= k * ring
+plate -= k * dc.encoder_cut()
+plate -= k * dc.ring_pocket()
 
 # MX switch cutout + thinned plate
 s = Pos(14, 6, 0)
@@ -27,13 +23,12 @@ m = Pos(40, 12, 0)
 plate += m * Pos(0, 0, -T - dc.DISP_T / 2 + 0.01) * Cylinder(3.0, dc.DISP_T)
 plate -= m * Pos(0, 0, -T - dc.DISP_T / 2 - 0.5) * Cylinder(1.25, dc.DISP_T)
 
-# USB-C opening + overmold recess (as in the side wall)
+# USB-C opening: same straight rounded slot as the case wall
 u = Pos(30, -14, 0)
-plate -= u * Box(9.0, 4.0, 10)
-plate -= u * Pos(0, 0, -0.5 + 0.01) * Box(13.0, 7.5, 1.0)
+plate -= u * dc.usb_slot(10)
 
 # label
-plate -= Pos(2, -19.5, -0.4) * extrude(Text("DeskCC fit v0", font_size=4), amount=0.5)
+plate -= Pos(2, -19.5, -0.4) * extrude(Text("DeskCC fit v1", font_size=4), amount=0.5)
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."

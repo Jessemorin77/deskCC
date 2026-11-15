@@ -34,8 +34,11 @@ BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 CTRL_S = 25.0                        # control centre along deck
 KNOB_X = 50.0
 KEY_PITCH = 19.05
-RING_OD, RING_ID = 37.0, 23.0        # 12-LED WS2812 ring
+RING_OD, RING_ID = 37.0, 23.0        # 12-LED WS2812 ring (nominal)
+RING_POCKET_D = 37.4                 # fit test v0: 38.2 pocket left ~1 mm slop -> snug
 ENC_HOLE_D = 7.4                     # EC11 M7 bushing
+ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 5.9, 2.6, 2.4, 1.6  # anti-rotation tab pocket (underside)
+USB_SLOT = (13.0, 7.5, 2.4)          # straight rounded slot for the plug overmold (len, height, corner r)
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
 
@@ -68,6 +71,28 @@ def board_to_face(bx, by, bz):
 
 def board_location():
     return FACE.location * Pos(BOARD_W / 2, BOARD_Y0, -WALL - 7.3) * Rot(0, 180, 0)
+
+
+def ring_pocket():
+    """LED ring pocket (from the underside, leaves ~1.2 mm skin) + 4 glow windows. Origin = deck top surface."""
+    p = Pos(0, 0, -WALL + 0.65) * (Cylinder(RING_POCKET_D / 2, 1.3) - Cylinder(RING_ID / 2 - 0.3, 1.3))
+    ring = Cylinder(16.4, 6) - Cylinder(13.8, 6)
+    for a in (45, 135, 225, 315):
+        ring -= Rot(0, 0, a) * Pos(15, 0, 0) * Box(5, 2.5, 8)
+    return p + ring
+
+
+def encoder_cut():
+    """M7 bushing hole + blind pocket for the EC11 anti-rotation tab (toward +y)."""
+    hole = Cylinder(ENC_HOLE_D / 2, 10)
+    tab = Pos(0, ENC_TAB_R, -WALL + ENC_TAB_DEPTH / 2 - 0.01) * Box(ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH)
+    return hole + tab
+
+
+def usb_slot(depth):
+    """Rounded slot along local Z (length along Y)."""
+    L, H, r = USB_SLOT
+    return extrude(RectangleRounded(H, L, r), amount=depth / 2, both=True)
 
 
 def build_shell():
@@ -104,9 +129,8 @@ def build_shell():
     for by, bz in (USB_NATIVE, USB_UART):
         x, y, z = board_to_face(132, by, bz)
         side = -W / 2
-        shell -= FACE.location * Pos(side, y, z) * Box(12, 9.0, 4.0)
-        # recess so the plug overmold reaches the port
-        shell -= FACE.location * Pos(side - 4, y, z) * Box(10, 13.0, 7.5)
+        # one straight slot through the wall, big enough for the plug's overmold
+        shell -= FACE.location * Pos(side, y, z) * Rot(0, 90, 0) * usb_slot(12)
     for by, bz in BTN_BOOT_RST:
         x, y, z = board_to_face(0, by, bz)
         shell -= FACE.location * Pos(W / 2, y, z) * Rot(0, 90, 0) * Cylinder(1.3, 12)
@@ -114,15 +138,8 @@ def build_shell():
     # --- control deck ---
     for sx in (-KNOB_X, KNOB_X):
         at = DECK.location * Pos(sx, CTRL_S, 0)
-        shell -= at * Cylinder(ENC_HOLE_D / 2, 10)
-        # LED ring pocket from underside (leaves ~1.2 mm skin)
-        pocket = at * Pos(0, 0, -WALL + 0.65) * (Cylinder(RING_OD / 2 + 0.6, 1.3) - Cylinder(RING_ID / 2 - 0.3, 1.3))
-        shell -= pocket
-        # glow window through the skin, 4 bridges
-        ring = Cylinder(16.4, 6) - Cylinder(13.8, 6)
-        for a in (45, 135, 225, 315):
-            ring -= Rot(0, 0, a) * Pos(15, 0, 0) * Box(5, 2.5, 8)
-        shell -= at * ring
+        shell -= at * encoder_cut()
+        shell -= at * ring_pocket()
     for i in (-1, 0, 1):
         at = DECK.location * Pos(i * KEY_PITCH, CTRL_S, 0)
         shell -= at * Box(14.0, 14.0, 10)                      # MX plate cutout
@@ -152,8 +169,8 @@ def build_knob():
     k = fillet(k.edges().group_by(Axis.Z)[-1], radius=1.5)
     for i in range(24):  # grip flutes, stop short of the rounded top
         k -= Rot(0, 0, i * 15) * Pos(13.0, 0, 7.0) * Cylinder(0.9, 12)
-    # D-shaft: 6 mm with 4.5 mm flat, 11 mm deep
-    shaft = Pos(0, 0, 5.5) * (Cylinder(3.08, 11) - Pos(0, 1.6 + 1.5, 0) * Box(8, 3, 12))
+    # knurled split 6 mm shaft (EC11): 5.9 mm press fit, 11 mm deep
+    shaft = Pos(0, 0, 5.5) * Cylinder(2.95, 11)
     k -= shaft
     k -= Pos(0, 9.5, 16) * Box(1.2, 5, 1.2)  # pointer notch
     return k

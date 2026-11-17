@@ -43,6 +43,7 @@ KEY_PITCH = 19.05
 #                   shaft 13.1 above threads, nut+washer 2.1
 #   Aluminum knob: 14.1 dia x 16.7 tall, shaft goes in 9.3
 #   USB-C plug housing 10.0 x 6.5
+LED_RING = False                     # v1: no ring (cheap 12-LED ring looked bad); custom ring PCB later
 DECK_T = 4.5                         # control-deck thickness (walls stay 2.5): hides the ring + most of the threads
 SKIN = 1.2                           # plastic left over the LEDs (glow windows cut through it)
 RING_OD, RING_ID = 37.1, 22.7
@@ -164,7 +165,8 @@ def build_shell():
     for sx in (-KNOB_X, KNOB_X):
         at = DECK.location * Pos(sx, CTRL_S, 0)
         shell -= at * encoder_cut()
-        shell -= at * ring_pocket()
+        if LED_RING:
+            shell -= at * ring_pocket()
     for i in (-1, 0, 1):
         at = DECK.location * Pos(i * KEY_PITCH, CTRL_S, 0)
         shell -= at * Box(14.0, 14.0, 20)                      # MX plate cutout

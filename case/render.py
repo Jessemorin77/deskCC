@@ -22,11 +22,12 @@ def scene(with_board=None):
     for (ox, oy, w, h, c) in [(-27, 12, 50, 30, (0.18, 0.50, 0.95)), (27, 12, 50, 30, (0.95, 0.45, 0.15)),
                               (0, -18, 104, 22, (0.15, 0.75, 0.45))]:
         parts.append((mesh_of(F * Pos(wx + ox, wy + oy, -dc.WALL + 0.05) * Box(w, h, 0.2)), c, 0.0))
-    knob = Cylinder(7.05, 16.7, align=(Align.CENTER, Align.CENTER, Align.MIN))   # the aluminium knobs
+    knob = Cylinder(10.0, 17.0, align=(Align.CENTER, Align.CENTER, Align.MIN))   # the aluminium knobs
     for sx in (-dc.KNOB_X, dc.KNOB_X):
         at = dc.DECK.location * Pos(sx, dc.CTRL_S, 0)
         gr = getattr(dc, "GLOW_R", (14.0, 16.2))
-        parts.append((mesh_of(at * Pos(0, 0, -0.6) * (Cylinder(gr[1], 1.0) - Cylinder(gr[0], 1.0))), (0.15, 0.85, 0.95), 0.0))
+        if getattr(dc, 'LED_RING', True):
+            parts.append((mesh_of(at * Pos(0, 0, -0.6) * (Cylinder(gr[1], 1.0) - Cylinder(gr[0], 1.0))), (0.15, 0.85, 0.95), 0.0))
         parts.append((mesh_of(at * Pos(0, 0, 2.8) * knob), (0.13, 0.13, 0.15), 0.6))
     for i in (-1, 0, 1):
         at = dc.DECK.location * Pos(i * dc.KEY_PITCH, dc.CTRL_S, 0)

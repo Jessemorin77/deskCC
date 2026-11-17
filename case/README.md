@@ -34,3 +34,8 @@ The two pinholes on the right wall reach the BOOT and RST buttons.
 
 - **Screen orientation:** the board mounts in its native orientation. If the image turns out upside down, flip it in firmware.
 - **Encoder shaft length:** the knob needs 11 mm of shaft above the nut. Measure your EC11s.
+
+## Test prints (Nov 2026)
+- `deskcc_faceplate.stl` — screen-face slice of the v1 shell (window, bevel, standoffs, USB slots, BOOT/RST holes). ~21 cm³, outside face down, no supports. 0 collisions with Elecrow's STEP.
+- `deskcc_fit_controls.stl` — controls coupon v3 for the Bourns PEC11R-4220F-S0024: M7 hole (7.2) + 4 lug-relief slots, LED ring pocket. 44×44×4.5, no supports.
+- Knob: Same Sky SAK-014 (20 × 17 mm, aluminum shell over PC+ABS core, press-fit D-shaft). Bore depth TBD by caliper; shaft stands 15.5 mm above the 4.5 mm deck.

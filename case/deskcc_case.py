@@ -49,8 +49,12 @@ RING_OD, RING_ID = 37.1, 22.7
 RING_POCKET_D = 37.4                 # snug on the 37.1 board (fit v1 confirmed)
 RING_HEIGHT = 2.6
 GLOW_R = (13.0, 16.6)                # window band over the LEDs (LED band r 12.5..17.0)
-ENC_HOLE_D = 7.0                     # 6.5 thread
-ENC_TAB_R, ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH = 6.3, 2.0, 1.4, 1.6  # fit mini v2: +0.7 outward  # tab 1.7 x 0.65 at the body edge
+# Bourns PEC11R-4220F-S0024 (datasheet): M7x0.75 bushing 7.0 long, 6.0 D-shaft 20 from mounting
+# surface, body 13.4 x 14.0. Hardware nut 2.0 + washer 0.5. Lug position not confirmed -> 4 relief
+# slots at the cardinal points so it seats flat in any orientation and still can't rotate.
+ENC_HOLE_D = 7.2                     # M7 bushing + 0.2 print clearance
+ENC_LUG_R0, ENC_LUG_R1, ENC_LUG_W, ENC_LUG_DEPTH = 5.0, 8.4, 2.4, 1.6
+# (old EC11 values: hole 7.0, single tab pocket r 6.3, 2.0 x 1.4 x 1.6)
 USB_SLOT = (11.6, 7.4, 3.0)          # plug housing 10.0 x 6.5 + clearance (len, height, corner r)
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
@@ -98,10 +102,13 @@ def ring_pocket():
 
 
 def encoder_cut():
-    """M7 bushing hole + blind pocket for the EC11 anti-rotation tab (toward +y)."""
-    hole = Cylinder(ENC_HOLE_D / 2, 20)
-    tab = Pos(0, ENC_TAB_R, -DECK_T + ENC_TAB_DEPTH / 2 - 0.01) * Box(ENC_TAB_W, ENC_TAB_L, ENC_TAB_DEPTH)
-    return hole + tab
+    """M7 bushing hole + 4 blind lug-relief slots from the underside (PEC11R)."""
+    cut = Cylinder(ENC_HOLE_D / 2, 20)
+    L = ENC_LUG_R1 - ENC_LUG_R0
+    for a in (0, 90, 180, 270):
+        cut += Rot(0, 0, a) * Pos(0, (ENC_LUG_R0 + ENC_LUG_R1) / 2, -DECK_T + ENC_LUG_DEPTH / 2 - 0.01) * \
+            Box(ENC_LUG_W, L, ENC_LUG_DEPTH)
+    return cut
 
 
 def usb_slot(depth):

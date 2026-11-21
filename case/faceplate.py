@@ -9,8 +9,8 @@ DEPTH_BEHIND = 15.0     # how far behind the face to keep (covers standoffs + US
 
 def build():
     shell = dc.build_shell()
-    slab = dc.FACE.location * Pos(0, 0.6 + (dc.FACE_LEN + 6) / 2, -DEPTH_BEHIND / 2 + 1) * \
-        Box(dc.W + 10, dc.FACE_LEN + 6, DEPTH_BEHIND + 2)
+    slab = dc.FACE.location * Pos(0, 0.6 + (dc.FACE_LEN + 6) / 2, -DEPTH_BEHIND / 2) * \
+        Box(dc.W + 10, dc.FACE_LEN + 6, DEPTH_BEHIND)   # top of slab = outer face plane
     plate = shell & slab
     # lay flat: face plane -> XY, outside face down on the bed
     flat = plate.moved(dc.FACE.location.inverse())

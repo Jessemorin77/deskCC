@@ -28,9 +28,14 @@ DISP_T = 5.7                         # display module thickness (front of PCB)
 BOARD_Y0 = 4.0                       # board bottom edge position along face
 MOUNT_HOLES = [(3, 3), (3, 77.3), (129, 3), (129, 77.3)]
 DISP_CENTER = (66.26, 40.15)         # display module centre (board coords)
-WINDOW = (110.0, 67.0)               # bezel opening (active area 108 x 65 + margin)
-USB_NATIVE = (31.55, 1.11)           # J16 (board y, board z) -> PC data port
-USB_UART = (48.55, 1.11)             # J1 CH340 flash/log port
+WINDOW = (109.3, 65.7)               # measured active area 108.5 x 64.9 + 0.4/side
+# measured on the real panel (glass 120.6 x 75.7): black border L(USB side) 5.7, R 6.4, T 3.4, B 7.4
+# -> image centre sits 0.35 toward the USB side and 2.0 toward the top of the glass centre
+ACTIVE_OFFSET = (-0.35, 2.0)         # face-local (x: - = USB/left side, y: + = top)
+# measured: glass front -> back of USB-C metal = 10.7 (shell ~3.3) -> port centre 9.05 behind the glass
+# (glass sits 0.2 behind the wall) -> board z 1.97, was 1.11 from the STEP
+USB_NATIVE = (31.55, 1.97)           # J16 (board y, board z) -> PC data port
+USB_UART = (48.55, 1.97)             # J1 CH340 flash/log port
 BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 
 # Controls
@@ -56,7 +61,7 @@ GLOW_R = (13.0, 16.6)                # window band over the LEDs (LED band r 12.
 ENC_HOLE_D = 7.2                     # M7 bushing + 0.2 print clearance
 ENC_LUG_R0, ENC_LUG_R1, ENC_LUG_W, ENC_LUG_DEPTH = 5.0, 8.4, 2.4, 1.6
 # (old EC11 values: hole 7.0, single tab pocket r 6.3, 2.0 x 1.4 x 1.6)
-USB_SLOT = (11.6, 7.4, 3.0)          # plug housing 10.0 x 6.5 + clearance (len, height, corner r)
+USB_SLOT = (11.6, 8.0, 3.0)          # plug housing 10.0 x 6.5 + clearance (len, height, corner r)
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
 
@@ -132,8 +137,8 @@ def build_shell():
     shell -= Pos(0, DEPTH / 2, WALL / 2) * Box(W - 2 * WALL, DEPTH - 2 * WALL, WALL + 2)
 
     # --- screen window (chamfered bezel) ---
-    wx = BOARD_W / 2 - DISP_CENTER[0]
-    wy = BOARD_Y0 + DISP_CENTER[1]
+    wx = BOARD_W / 2 - DISP_CENTER[0] + ACTIVE_OFFSET[0]
+    wy = BOARD_Y0 + DISP_CENTER[1] + ACTIVE_OFFSET[1]
     shell -= FACE.location * Pos(wx, wy, 0) * Box(WINDOW[0], WINDOW[1], 3 * WALL)
     shell -= FACE.location * Pos(wx, wy, 0) * extrude(
         Rectangle(WINDOW[0] + 3.2, WINDOW[1] + 3.2), amount=-1.6, taper=45)   # beveled bezel
@@ -154,9 +159,7 @@ def build_shell():
         side = -W / 2
         # one straight slot through the wall, big enough for the plug's overmold
         shell -= FACE.location * Pos(side, y, z) * Rot(0, 90, 0) * usb_slot(12)
-    for by, bz in BTN_BOOT_RST:
-        x, y, z = board_to_face(0, by, bz)
-        shell -= FACE.location * Pos(W / 2, y, z) * Rot(0, 90, 0) * Cylinder(1.3, 12)
+    # BOOT/RST are on the back of the board (not the edge) -> no side holes
 
     # --- control deck: thicken the deck under the controls to DECK_T ---
     extra = DECK_T - WALL

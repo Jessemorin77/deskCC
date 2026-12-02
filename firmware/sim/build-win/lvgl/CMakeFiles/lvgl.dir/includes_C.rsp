@@ -1,1 +1,0 @@
--I/home/claude/deskcc/firmware/sim -I"/tmp/sdlwin/SDL2-2.30.9/x86_64-w64-mingw32/include" -isystem /home/claude/deskcc/firmware/third_party/lvgl -isystem "/home/claude/deskcc/firmware/sim/build-win/lvgl"

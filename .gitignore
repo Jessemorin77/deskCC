@@ -1,6 +1,7 @@
 *.bmp
 /target
 case/__pycache__/
+case/out/
 firmware/p4/build/
 firmware/p4/managed_components/
 firmware/p4/sdkconfig
@@ -12,3 +13,4 @@ host/app/dist/
 host/app/node_modules/
 host/app/src-tauri/gen/
 host/app/src-tauri/target/
+target/

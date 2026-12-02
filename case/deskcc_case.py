@@ -25,6 +25,8 @@ BASE_T = 2.5
 # display front at z=-7.3, PCB -1.6..0, parts on back z>0.
 BOARD_W, BOARD_H = 132.0, 80.3
 DISP_T = 5.7                         # display module thickness (front of PCB)
+INSERT_HOLE_D = 3.9                  # heat-set insert 4.1 OD: ~0.2 interference once printed
+INSERT_BOSS_D = 7.2
 BOARD_Y0 = 4.0                       # board bottom edge position along face
 MOUNT_HOLES = [(3, 3), (3, 77.3), (129, 3), (129, 77.3)]
 DISP_CENTER = (66.26, 40.15)         # display module centre (board coords)
@@ -143,11 +145,11 @@ def build_shell():
     shell -= FACE.location * Pos(wx, wy, 0) * extrude(
         Rectangle(WINDOW[0] + 3.2, WINDOW[1] + 3.2), amount=-1.6, taper=45)   # beveled bezel
 
-    # --- board standoffs (M3 self-tap, 2.5 mm pilot) ---
+    # --- board standoffs: M3 heat-set inserts (measured 4.1 mm OD) -> 3.9 hole, 7.2 mm boss ---
     for bx, by in MOUNT_HOLES:
         x, y, _ = board_to_face(bx, by, 0)
-        boss = FACE.location * Pos(x, y, -WALL - DISP_T / 2 + 0.01) * Cylinder(3.0, DISP_T)
-        hole = FACE.location * Pos(x, y, -WALL - DISP_T / 2 - 0.5) * Cylinder(1.25, DISP_T)
+        boss = FACE.location * Pos(x, y, -WALL - DISP_T / 2 + 0.01) * Cylinder(INSERT_BOSS_D / 2, DISP_T)
+        hole = FACE.location * Pos(x, y, -WALL - DISP_T / 2 - 0.5) * Cylinder(INSERT_HOLE_D / 2, DISP_T)
         shell = shell + boss - hole
     # keep standoffs clear of the display module edge (0.3 mm clearance)
     dcx = BOARD_W / 2 - DISP_CENTER[0]

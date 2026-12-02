@@ -6,21 +6,34 @@
 #include "dcc_ui.h"
 #include "dcc_model.h"
 
-/* Palette (matches the design canvas) */
-#define C_BG       0x0B0D10
-#define C_BAR      0x0E1116
-#define C_SURFACE  0x161A20
-#define C_SURFACE2 0x1F252E
-#define C_BORDER   0x232933
-#define C_TRACK    0x2A313C
-#define C_TEXT     0xE8ECF1
-#define C_MUTED    0x9AA4B2
-#define C_ACCENT   0x4CC2FF
-#define C_ORANGE   0xFF9F5A
-#define C_ORANGE_BG 0x3A2414
+/* Palette: "tactical HUD" (matches the DeskCC UI redesign canvas) */
+#define C_BG        0x06080B
+#define C_BAR       0x080B10
+#define C_SURFACE   0x0C1118
+#define C_SURFACE2  0x111822
+#define C_BORDER    0x18212D
+#define C_LINE      0x141B25
+#define C_TRACK     0x161E29   /* unlit segments, tracks */
+#define C_TEXT      0xE8EEF5
+#define C_MUTED     0x8E9BAD
+#define C_DIM       0x7F8DA0
+#define C_ACCENT    0x39E4FF
+#define C_ACCENT_BG 0x0A1A21
+#define C_ACCENT_LN 0x1F5566
+#define C_ORANGE    0xFFB23E
+#define C_ORANGE_BG 0x2A1E0C
+#define C_ORANGE_DIM 0x4A3A1E
 
-#define STATUS_H 36
-#define NAV_H 56
+/* Chakra Petch (OFL, fonts_src/) generated with lv_font_conv; Montserrat fallback for symbols */
+LV_FONT_DECLARE(dcc_hud_12);
+LV_FONT_DECLARE(dcc_hud_16);
+LV_FONT_DECLARE(dcc_hud_20);
+LV_FONT_DECLARE(dcc_hud_28);
+LV_FONT_DECLARE(dcc_hud_46);   /* space..Z only */
+LV_FONT_DECLARE(dcc_hud_104);  /* digits, % and - only */
+
+#define STATUS_H 40
+#define NAV_H 52
 #define CONTENT_H (DCC_UI_H - STATUS_H - NAV_H)
 
 extern const dcc_ui_cbs_t *dcc_ui_cbs;
@@ -60,5 +73,18 @@ void tab_music_refresh_art(void);
 void tab_webview_build(lv_obj_t *parent);
 
 uint32_t ui_now_ms(void);
+
+/* HUD-style helpers */
+lv_obj_t *ui_hud_caption(lv_obj_t *parent, uint32_t color, const char *text); /* Chakra 12, letter-spaced */
+lv_obj_t *ui_dot(lv_obj_t *parent, uint32_t color, bool glow);
+/* A ring of n short radial segments (lv_line), sweeping `sweep` degrees from `start` (0 = up, clockwise). */
+typedef struct { lv_obj_t *seg[40]; lv_point_precise_t pts[40][2]; int n; } ui_seg_ring_t;
+void ui_seg_ring_create(ui_seg_ring_t *r, lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r_in, int32_t r_out,
+                        int n, int32_t start_deg, int32_t sweep_deg, int32_t width);
+void ui_seg_ring_set(ui_seg_ring_t *r, int lit, uint32_t on, uint32_t hot, int hot_from, uint32_t off);
+
+/* Boot animation (dcc_ui_boot.c): plays once over everything, then calls done. Tap skips. */
+void ui_boot_start(lv_obj_t *scr, void (*done)(void));
+bool ui_boot_active(void);
 
 #endif

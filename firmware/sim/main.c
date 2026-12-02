@@ -249,7 +249,15 @@ static void shots_step(void)
     if (t < wait_until) return;
     dcc_model_t *m = dcc_model();
     switch (step) {
-    case 0: if (t - t0 > 300) { save_bmp("00_waiting_for_pc"); step++; } break;
+    case 0: {
+        static uint32_t next;
+        static int n;
+        if (dcc_ui_boot_active()) {
+            if (t >= next) { char nm[32]; snprintf(nm, sizeof nm, "boot_%03d", n++); save_bmp(nm); next = t + 80; }
+            break;
+        }
+        save_bmp("00_waiting_for_pc"); step++; t0 = t; break;
+    }
     case 1:
         if (m->connected && m->hist_n >= 12 && m->art[1].complete) { step++; }
         else if (t - t0 > 20000) { printf("[sim] timeout waiting for host data\n"); running = 0; }

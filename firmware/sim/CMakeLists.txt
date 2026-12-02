@@ -35,6 +35,13 @@ add_executable(deskcc-sim
   ${FW}/app/dcc_app.c
   ${FW}/ui/dcc_ui.c
   ${FW}/ui/dcc_ui_tabs.c
+  ${FW}/ui/dcc_ui_boot.c
+  ${FW}/ui/dcc_hud_12.c
+  ${FW}/ui/dcc_hud_16.c
+  ${FW}/ui/dcc_hud_20.c
+  ${FW}/ui/dcc_hud_28.c
+  ${FW}/ui/dcc_hud_46.c
+  ${FW}/ui/dcc_hud_104.c
   ${FW}/ui/dcc_font_clock.c
   ${FW}/ui/dcc_font_title.c
 )

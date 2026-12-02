@@ -36,5 +36,6 @@ uint8_t dcc_ui_get_tab(void);
 void dcc_ui_show_hud(const char *name, uint8_t volume, bool muted, uint32_t now_ms);
 void dcc_ui_set_ambient(bool on);
 bool dcc_ui_is_ambient(void);
+bool dcc_ui_boot_active(void); /* boot animation still playing */
 
 #endif

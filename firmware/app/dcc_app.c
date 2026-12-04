@@ -7,6 +7,14 @@
 #include "dcc_proto.h"
 #include "dcc_ui.h"
 
+/* Bounded string copy that truncates on purpose (snprintf("%s") trips -Werror=format-truncation). */
+static void copy_str(char *dst, size_t cap, const char *src)
+{
+    size_t n = strnlen(src, cap - 1);
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
 #define LINK_TIMEOUT_MS 5000
 #define LONG_PRESS_MS 500
 #define UI_TICK_MS 250
@@ -62,7 +70,7 @@ static void apply(const dcc_host_msg_t *h)
     uint32_t t = now();
     switch (h->type) {
     case DCC_H_HELLO:
-        snprintf(m->host, sizeof m->host, "%s", h->u.hello.host.s);
+        copy_str(m->host, sizeof m->host, h->u.hello.host.s);
         set_connected(true);
         send(dcc_enc_hello(SEQ, port->fw_version, port->hw_name, tx, sizeof tx));
         break;
@@ -117,7 +125,7 @@ static void apply(const dcc_host_msg_t *h)
         break;
     }
     case DCC_H_PROFILE:
-        snprintf(m->profile, sizeof m->profile, "%s", h->u.profile.name.s);
+        copy_str(m->profile, sizeof m->profile, h->u.profile.name.s);
         dcc_ui_refresh_status();
         break;
     case DCC_H_SHORTCUTS:

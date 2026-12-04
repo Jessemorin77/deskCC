@@ -12,7 +12,7 @@
 #define N_TICKS 24
 #define N_SEGS 24
 #define N_DASH 6
-#define T_END 5100
+#define T_END 4800
 
 static struct {
     lv_obj_t *layer, *scan, *flash, *corner[4], *top_l, *top_r;
@@ -106,12 +106,33 @@ static lv_obj_t *log_line(int32_t y, const char *left, const char *right, uint32
 
 /* ---------- timeline ---------- */
 
+/* After the cut to the UI, one scan line sweeps down over it: only a thin strip redraws per frame. */
+static void reveal_y(void *o, int32_t v) { lv_obj_set_y((lv_obj_t *)o, v); }
+static void reveal_done(lv_anim_t *a) { lv_obj_delete((lv_obj_t *)a->var); }
+
 static void finish(void)
 {
     if (!active) return;
     active = false;
     lv_timer_delete(b.timer);
     lv_obj_delete(b.layer);
+    lv_obj_t *line = ui_box(lv_layer_top());
+    lv_obj_set_size(line, DCC_UI_W, 2);
+    lv_obj_set_style_bg_color(line, lv_color_hex(C_ACCENT), 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    lv_obj_set_style_shadow_color(line, lv_color_hex(C_ACCENT), 0);
+    lv_obj_set_style_shadow_width(line, 14, 0);
+    lv_obj_set_style_shadow_opa(line, LV_OPA_60, 0);
+    lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, line);
+    lv_anim_set_exec_cb(&a, reveal_y);
+    lv_anim_set_values(&a, 0, DCC_UI_H);
+    lv_anim_set_duration(&a, 450);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
+    lv_anim_set_completed_cb(&a, reveal_done);
+    lv_anim_start(&a);
     if (b.done) b.done();
 }
 
@@ -173,10 +194,20 @@ static void frame(lv_timer_t *tm)
     fade_in(b.log[2], t, 2500);
     fade_in(b.ready, t, 3500);
 
-    /* flash, then the whole layer fades away to reveal the UI */
+    /* flash, then the boot graphics fade to black. The layer itself never goes translucent: a
+     * translucent full-screen layer makes LVGL blend all 800x480 px of both screens every frame,
+     * which is what made the hand-off stutter. Small objects fading over solid black is cheap. */
     int32_t fl = t < 4300 ? 0 : (t < 4400 ? clamp01k(t, 4300, 100) : 1000 - clamp01k(t, 4400, 300));
     set_opa(b.flash, fl * 28 / 100);
-    if (t >= 4700) set_opa(b.layer, 1000 - clamp01k(t, 4700, 400));
+    if (t >= 4450) {
+        int32_t k = 1000 - clamp01k(t, 4450, 300);
+        uint32_t n = lv_obj_get_child_count(b.layer);
+        for (uint32_t i = 0; i < n; i++) {
+            lv_obj_t *c = lv_obj_get_child(b.layer, (int32_t)i);
+            if (c == b.flash || c == b.scan) continue;
+            if (lv_obj_get_style_opa(c, 0) > (lv_opa_t)(k * 255 / 1000)) set_opa(c, k);
+        }
+    }
     if (t >= T_END) finish();
 }
 

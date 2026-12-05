@@ -58,7 +58,9 @@ fn open_tcp(addr: &str) -> Result<Link> {
     })
 }
 
-/// Serial reads time out every 200 ms so the reader thread can notice `close()`.
+/// Serial reads time out every 2 ms. On Windows the reader and writer share one synchronous
+/// handle, so a write waits until the pending read returns: a long read timeout throttles every
+/// write to that timeout (we measured ~200 ms per message). Short timeouts keep writes immediate.
 struct SerialReader {
     port: Box<dyn serialport::SerialPort>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -80,7 +82,8 @@ impl Read for SerialReader {
 
 fn open_serial(name: &str) -> Result<Link> {
     let mut port = serialport::new(name, 2_000_000)
-        .timeout(Duration::from_millis(200))
+        .timeout(Duration::from_millis(2))
+        .flow_control(serialport::FlowControl::None)
         .open()
         .with_context(|| format!("opening {name}"))?;
     // Boards with the ESP auto-download circuit: DTR=0 while RTS=1 pulls EN low (reset).

@@ -20,8 +20,10 @@ use crate::config::{icon_code, Binding, Config, Target};
 use crate::transport::{self, Link};
 
 const STATS_EVERY: Duration = Duration::from_millis(500);
-const SESSIONS_EVERY: Duration = Duration::from_millis(500);
-const MEDIA_EVERY: Duration = Duration::from_millis(1000);
+const SESSIONS_EVERY: Duration = Duration::from_millis(150);
+const MEDIA_EVERY: Duration = Duration::from_millis(250);
+/// Album art goes out a few chunks per loop pass so it never holds up volume/media/stats updates.
+const ART_CHUNKS_PER_PASS: usize = 2;
 const NP_RESYNC: Duration = Duration::from_secs(5);
 const FOCUS_EVERY: Duration = Duration::from_millis(1000);
 const PING_EVERY: Duration = Duration::from_secs(2);
@@ -153,6 +155,7 @@ struct Session<'a> {
     last_rx: Instant,
     last_hello: Instant,
     next_media: Instant,
+    art_queue: std::collections::VecDeque<p::HostMsg>,
 }
 
 impl<'a> Session<'a> {
@@ -190,6 +193,7 @@ impl<'a> Session<'a> {
             last_rx: now,
             last_hello: now.checked_sub(Duration::from_secs(10)).unwrap_or(now),
             next_media: now,
+            art_queue: std::collections::VecDeque::new(),
         }
     }
 
@@ -223,7 +227,9 @@ impl<'a> Session<'a> {
                 }
                 Err(_) => {}
             }
-            match self.events.recv_timeout(Duration::from_millis(20)) {
+            // while artwork is queued, don't idle: drain it as fast as the link takes it
+            let wait = if self.art_queue.is_empty() { Duration::from_millis(20) } else { Duration::from_millis(1) };
+            match self.events.recv_timeout(wait) {
                 Ok(Event::Dev(m)) => {
                     self.last_rx = Instant::now();
                     if let Err(e) = self.handle(m, cfg) {
@@ -251,6 +257,12 @@ impl<'a> Session<'a> {
                 if now.duration_since(t_focus) >= FOCUS_EVERY {
                     t_focus = now;
                     self.update_focus(cfg)?;
+                }
+                for _ in 0..ART_CHUNKS_PER_PASS {
+                    match self.art_queue.pop_front() {
+                        Some(m) => self.send(&m)?,
+                        None => break,
+                    }
                 }
                 if now.duration_since(t_ping) >= PING_EVERY {
                     t_ping = now;
@@ -538,6 +550,8 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    /// Queue the current artwork (small slot first, it shows on Home). A newer track replaces
+    /// whatever is still queued; the main loop sends it a few chunks at a time.
     fn send_art(&mut self) -> Result<()> {
         let t0 = Instant::now();
         let fetched = self.platform.media.artwork();
@@ -551,6 +565,7 @@ impl<'a> Session<'a> {
             }
         };
         let id = art::art_id(&self.art_key);
+        self.art_queue.clear();
         for (slot, px) in [(p::art::SLOT_SMALL, p::art::SMALL_PX), (p::art::SLOT_LARGE, p::art::LARGE_PX)] {
             let data = match art::to_rgb565_square(&bytes, px as u32) {
                 Ok(d) => d,
@@ -559,13 +574,12 @@ impl<'a> Session<'a> {
                     return Ok(());
                 }
             };
-            let t1 = Instant::now();
-            self.send(&p::HostMsg::ArtBegin { art_id: id, slot, width: px, height: px, format: p::art::FMT_RGB565, total_len: data.len() as u32 })?;
+            self.art_queue.push_back(p::HostMsg::ArtBegin { art_id: id, slot, width: px, height: px, format: p::art::FMT_RGB565, total_len: data.len() as u32 });
             for (i, chunk) in data.chunks(p::art::CHUNK).enumerate() {
-                self.send(&p::HostMsg::ArtChunk { art_id: id, slot, offset: (i * p::art::CHUNK) as u32, data: chunk.to_vec() })?;
+                self.art_queue.push_back(p::HostMsg::ArtChunk { art_id: id, slot, offset: (i * p::art::CHUNK) as u32, data: chunk.to_vec() });
             }
-            debug!("art slot {slot}: {} bytes written in {:?}", data.len(), t1.elapsed());
         }
+        debug!("art {id:08x}: {} messages queued", self.art_queue.len());
         Ok(())
     }
 

@@ -151,6 +151,7 @@ struct Session<'a> {
     long_fired: [bool; 5],
     last_audio_err: Option<String>,
     last_rx: Instant,
+    last_hello: Instant,
     next_media: Instant,
 }
 
@@ -187,6 +188,7 @@ impl<'a> Session<'a> {
             long_fired: [false; 5],
             last_audio_err: None,
             last_rx: now,
+            last_hello: now.checked_sub(Duration::from_secs(10)).unwrap_or(now),
             next_media: now,
         }
     }
@@ -274,6 +276,7 @@ impl<'a> Session<'a> {
 
     fn handshake(&mut self, cfg: &Config) -> Result<()> {
         let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "PC".into());
+        self.last_hello = Instant::now();
         self.send(&p::HostMsg::Hello { proto: p::PROTO_VERSION, host })?;
         // wait briefly for DeviceHello, keep anything else for later
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -558,7 +561,17 @@ impl<'a> Session<'a> {
     fn handle(&mut self, m: p::DevMsg, cfg: &Config) -> Result<()> {
         debug!("device: {m:?}");
         match m {
-            p::DevMsg::DeviceHello { .. } => {}
+            p::DevMsg::DeviceHello { proto, fw, hw } => {
+                // The reply to our own hello arrives within milliseconds; a hello seconds later is the
+                // device announcing itself after a reset or a lost hello: redo the handshake.
+                if self.last_hello.elapsed() > Duration::from_secs(3) {
+                    info!("device announced itself ({hw}, fw {fw}, proto v{proto}): resyncing");
+                    self.handshake(cfg)?;
+                } else {
+                    let mut st = self.status.lock().unwrap();
+                    st.device = format!("{hw} (fw {fw})");
+                }
+            }
             p::DevMsg::Pong { .. } => {}
             p::DevMsg::Log { text } => info!("device log: {text}"),
             p::DevMsg::Tab { tab } => self.device_tab = tab,

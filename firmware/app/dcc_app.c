@@ -225,6 +225,13 @@ void dcc_app_tick(void)
         }
     }
     if (m->connected && t - last_rx_ms > LINK_TIMEOUT_MS) set_connected(false);
+    /* Not connected: announce ourselves every second. If the PC's hello was lost (e.g. the board
+     * reset as the port opened), the PC answers this with a fresh hello and full state. */
+    static uint32_t last_announce_ms;
+    if (!m->connected && t - last_announce_ms >= 1000) {
+        last_announce_ms = t;
+        send(dcc_enc_hello(SEQ, port->fw_version, port->hw_name, tx, sizeof tx));
+    }
     if (m->connected && !dcc_ui_is_ambient() && idle_ms && t - last_activity_ms > idle_ms) dcc_ui_set_ambient(true);
     if (t - last_ui_tick_ms >= UI_TICK_MS) {
         last_ui_tick_ms = t;

@@ -83,10 +83,11 @@ fn open_serial(name: &str) -> Result<Link> {
         .timeout(Duration::from_millis(200))
         .open()
         .with_context(|| format!("opening {name}"))?;
-    // Boards with the ESP auto-download circuit reset / enter the bootloader on DTR/RTS.
-    // Keep both released so opening the port leaves the firmware running.
-    let _ = port.write_data_terminal_ready(false);
+    // Boards with the ESP auto-download circuit: DTR=0 while RTS=1 pulls EN low (reset).
+    // Windows opens the port with both asserted, so release RTS first, then DTR: the
+    // intermediate state (DTR=1, RTS=0) only touches the boot pin, never EN.
     let _ = port.write_request_to_send(false);
+    let _ = port.write_data_terminal_ready(false);
     let w = port.try_clone()?;
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop2 = stop.clone();

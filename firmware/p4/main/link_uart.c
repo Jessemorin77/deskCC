@@ -1,4 +1,6 @@
-/* PC link v0: UART0 through the on-board CH340 ("USB1"/J1 port) at 2 Mbaud.
+/* PC link v0: UART0 through the on-board CH340 ("USB1"/J1 port) at 921600 baud.
+ * (2 Mbaud worked board->PC but PC->board bytes never arrived intact on the real board; 921600
+ * is within what the flashing path is known to handle.)
  * Same framed protocol as USB CDC; the host app opens it as serial:COMx (or auto).
  * Native USB (J16, TinyUSB CDC "DeskCC") replaces this in the next step. */
 #include "board.h"
@@ -8,7 +10,7 @@
 #include "soc/uart_pins.h"
 
 #define LINK_UART UART_NUM_0
-#define LINK_BAUD 2000000
+#define LINK_BAUD 921600
 
 esp_err_t link_init(void)
 {

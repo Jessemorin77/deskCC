@@ -30,10 +30,15 @@ pub fn open(spec: &str) -> Result<Link> {
     if let Some(addr) = spec.strip_prefix("tcp:") {
         open_tcp(addr)
     } else if let Some(port) = spec.strip_prefix("serial:") {
-        open_serial(port)
+        // serial:COM3 or serial:COM3@2000000
+        let (name, baud) = match port.split_once('@') {
+            Some((n, b)) => (n, b.parse().with_context(|| format!("bad baud rate '{b}'"))?),
+            None => (port, DEFAULT_BAUD),
+        };
+        open_serial(name, baud)
     } else if spec.eq_ignore_ascii_case("auto") {
         let port = find_device_port()?;
-        open_serial(&port)
+        open_serial(&port, DEFAULT_BAUD)
     } else {
         bail!("unknown link '{spec}' (use auto, tcp:HOST:PORT or serial:PORT)")
     }
@@ -80,8 +85,11 @@ impl Read for SerialReader {
     }
 }
 
-fn open_serial(name: &str) -> Result<Link> {
-    let mut port = serialport::new(name, 2_000_000)
+/// Must match LINK_BAUD in firmware/p4/main/link_uart.c.
+pub const DEFAULT_BAUD: u32 = 921_600;
+
+fn open_serial(name: &str, baud: u32) -> Result<Link> {
+    let mut port = serialport::new(name, baud)
         .timeout(Duration::from_millis(2))
         .flow_control(serialport::FlowControl::None)
         .open()
@@ -97,7 +105,7 @@ fn open_serial(name: &str) -> Result<Link> {
     Ok(Link {
         reader: Box::new(SerialReader { port, stop }),
         writer: Box::new(w),
-        description: format!("USB {name}"),
+        description: format!("USB {name} @ {baud}"),
         closer: Box::new(move || stop2.store(true, std::sync::atomic::Ordering::Relaxed)),
     })
 }

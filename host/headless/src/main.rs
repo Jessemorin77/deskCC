@@ -39,6 +39,7 @@ fn main() -> Result<()> {
     if let Some(l) = link {
         cfg.link = l;
     }
+    log::info!("build: {}", option_env!("GITHUB_SHA").map(|s| &s[..7]).unwrap_or("local"));
     log::info!("link: {}{}", cfg.link, if use_mock { " (mock platform)" } else { "" });
 
     let handle = deskcc_core::spawn(cfg, move || {

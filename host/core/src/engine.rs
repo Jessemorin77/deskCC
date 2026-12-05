@@ -298,13 +298,21 @@ impl<'a> Session<'a> {
         }
         self.last_rx = Instant::now();
         self.status.lock().unwrap().connected = true;
+        let t = Instant::now();
         self.send_time()?;
         self.update_focus(cfg)?;
+        debug!("handshake: time+focus {:?}", t.elapsed());
+        let t = Instant::now();
         self.send_shortcuts(cfg)?;
         self.sync_sessions(cfg, true)?;
         self.send_mic()?;
+        debug!("handshake: shortcuts+sessions+mic {:?}", t.elapsed());
+        let t = Instant::now();
         self.send_stats()?;
+        debug!("handshake: stats {:?}", t.elapsed());
+        let t = Instant::now();
         self.sync_media(true)?;
+        debug!("handshake: media+art {:?}", t.elapsed());
         Ok(())
     }
 
@@ -531,7 +539,10 @@ impl<'a> Session<'a> {
     }
 
     fn send_art(&mut self) -> Result<()> {
-        let bytes = match self.platform.media.artwork() {
+        let t0 = Instant::now();
+        let fetched = self.platform.media.artwork();
+        debug!("artwork fetch {:?}", t0.elapsed());
+        let bytes = match fetched {
             Ok(Some(b)) => b,
             Ok(None) => return Ok(()),
             Err(e) => {
@@ -548,10 +559,12 @@ impl<'a> Session<'a> {
                     return Ok(());
                 }
             };
+            let t1 = Instant::now();
             self.send(&p::HostMsg::ArtBegin { art_id: id, slot, width: px, height: px, format: p::art::FMT_RGB565, total_len: data.len() as u32 })?;
             for (i, chunk) in data.chunks(p::art::CHUNK).enumerate() {
                 self.send(&p::HostMsg::ArtChunk { art_id: id, slot, offset: (i * p::art::CHUNK) as u32, data: chunk.to_vec() })?;
             }
+            debug!("art slot {slot}: {} bytes written in {:?}", data.len(), t1.elapsed());
         }
         Ok(())
     }

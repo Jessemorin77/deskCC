@@ -68,7 +68,8 @@ GLOW_R = (13.0, 16.6)                # window band over the LEDs (LED band r 12.
 ENC_HOLE_D = 7.2                     # M7 bushing + 0.2 print clearance
 ENC_LUG_R0, ENC_LUG_R1, ENC_LUG_W, ENC_LUG_DEPTH = 5.0, 8.4, 2.4, 1.6
 # (old EC11 values: hole 7.0, single tab pocket r 6.3, 2.0 x 1.4 x 1.6)
-USB_SLOT = (11.6, 8.0, 3.0)          # plug housing 10.0 x 6.5 + clearance (len, height, corner r)
+# Data cable housing 12.1 x 6.2 (Jesse, Dec 21); the older power cable is 10.0 x 6.5. Slot clears both.
+USB_SLOT = (13.7, 8.0, 2.8)          # (len, height, corner r): 0.8 mm per side in length
 
 d, f = math.radians(DECK_ANG), math.radians(FACE_ANG)
 

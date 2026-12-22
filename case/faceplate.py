@@ -25,6 +25,11 @@ if __name__ == "__main__":
     export_stl(flat, f"{out}/deskcc_faceplate.stl", tolerance=0.02, angular_tolerance=0.15)
     bb = flat.bounding_box()
     print("faceplate", round(flat.volume / 1000, 1), "cm3", "size", round(bb.size.X, 1), round(bb.size.Y, 1), round(bb.size.Z, 1))
+    # quick test strip: only the USB edge (both slots + the two USB-side posts)
+    strip = flat & (Pos(-dc.W / 2 + 10.5 - 5, 0, 0) * Box(31, 200, 100))
+    export_stl(strip, f"{out}/deskcc_usb_strip.stl", tolerance=0.02, angular_tolerance=0.15)
+    bb = strip.bounding_box()
+    print("usb strip", round(strip.volume / 1000, 1), "cm3", "size", round(bb.size.X, 1), round(bb.size.Y, 1), round(bb.size.Z, 1), "solids", len(strip.solids()))
     if len(sys.argv) > 2:   # board collision check against the slice
         board = import_step(sys.argv[2])
         keep = [s for s in board.solids() if s.bounding_box().max.Y <= 85]

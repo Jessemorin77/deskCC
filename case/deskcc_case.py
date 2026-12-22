@@ -36,7 +36,8 @@ WINDOW = (109.3, 65.7)               # measured active area 108.5 x 64.9 + 0.4/s
 ACTIVE_OFFSET = (-0.35, 2.0)         # face-local (x: - = USB/left side, y: + = top)
 # measured: glass front -> back of USB-C metal = 10.7 (shell ~3.3) -> port centre 9.05 behind the glass
 # (glass sits 0.2 behind the wall) -> board z 1.97, was 1.11 from the STEP
-USB_NATIVE = (31.55, 1.97)           # J16 (board y, board z) -> PC data port
+USB_NATIVE = (30.55, 1.97)           # J16 (board y, board z) -> PC data port. Elecrow's files say 31.55;
+                                     # moved 1.0 toward the bottom edge after the test print (Dec 21)
 USB_UART = (48.55, 1.97)             # J1 CH340 flash/log port
 BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 
@@ -146,14 +147,26 @@ def build_shell():
         Rectangle(WINDOW[0] + 3.2, WINDOW[1] + 3.2), amount=-1.6, taper=45)   # beveled bezel
 
     # --- board standoffs: M3 heat-set inserts (measured 4.1 mm OD) -> 3.9 hole, 7.2 mm boss ---
+    holes = []
     for bx, by in MOUNT_HOLES:
         x, y, _ = board_to_face(bx, by, 0)
         boss = FACE.location * Pos(x, y, -WALL - DISP_T / 2 + 0.01) * Cylinder(INSERT_BOSS_D / 2, DISP_T)
-        hole = FACE.location * Pos(x, y, -WALL - DISP_T / 2 - 0.5) * Cylinder(INSERT_HOLE_D / 2, DISP_T)
-        shell = shell + boss - hole
+        # The glass passes 2.4 mm (USB side) / 2.9 mm (other side) from the screw centre, so the display
+        # clearance below has to flatten the inner side of each post. Back the post up on the other
+        # sides: a solid block out to the side wall, and up to the top wall for the upper two.
+        x_wall = math.copysign(W / 2 - WALL + 0.2, x)
+        y_hi = (FACE_LEN - WALL + 0.2) if by > BOARD_H / 2 else y + INSERT_BOSS_D / 2
+        y_lo = y - INSERT_BOSS_D / 2
+        block = FACE.location * Pos((x + x_wall) / 2, (y_lo + y_hi) / 2, -WALL - DISP_T / 2 + 0.01) * \
+            Box(abs(x_wall - x), y_hi - y_lo, DISP_T)
+        holes.append(FACE.location * Pos(x, y, -WALL - DISP_T / 2 - 0.5) * Cylinder(INSERT_HOLE_D / 2, DISP_T))
+        shell = shell + boss + block
     # keep standoffs clear of the display module edge (0.3 mm clearance)
     dcx = BOARD_W / 2 - DISP_CENTER[0]
-    shell -= FACE.location * Pos(dcx, BOARD_Y0 + DISP_CENTER[1], -WALL - DISP_T / 2 - 0.01) * Box(120.7 + 0.6, 76.3 + 0.6, DISP_T)
+    shell -= FACE.location * Pos(dcx, BOARD_Y0 + DISP_CENTER[1], -WALL - DISP_T / 2) * Box(120.7 + 0.6, 76.3 + 0.6, DISP_T + 0.04)
+
+    for h in holes:
+        shell -= h
 
     # --- side openings: USB-C x2, BOOT/RST pinholes (board x=0..132 -> left wall at x=-66) ---
     for by, bz in (USB_NATIVE, USB_UART):
@@ -181,7 +194,13 @@ def build_shell():
     # --- base screw bosses ---
     for bx in (-(W / 2 - WALL - 3.5), W / 2 - WALL - 3.5):
         for by in (WALL + 3.5, DEPTH - WALL - 3.5):
-            shell = shell + Pos(bx, by, 5) * Cylinder(3.5, 10) - Pos(bx, by, 5) * Cylinder(1.25, 10.5)
+            # fill from the boss out into both walls (a bare cylinder only touches them along a line
+            # and prints as a loose pillar); clipped to the outer skin
+            sx, sy = math.copysign(1, bx), (-1 if by < DEPTH / 2 else 1)
+            fill = Pos(bx + sx * 4, by, 5) * Box(8, 7, 10) + Pos(bx, by + sy * 4, 5) * Box(7, 8, 10) \
+                + Pos(bx + sx * 4, by + sy * 4, 5) * Box(8, 8, 10)
+            shell = shell + Pos(bx, by, 5) * Cylinder(3.5, 10) + (fill & outer)
+            shell -= Pos(bx, by, 5) * Cylinder(1.25, 10.5)
     return shell
 
 

@@ -1,5 +1,5 @@
 """Screen faceplate test: just the screen-face slice of the v1 shell (window, bevel, board standoffs,
-USB-C slots, BOOT/RST holes). Tests board fit without printing the whole case.
+USB-C slot). Tests board fit without printing the whole case.
 Printed outside-face down, no supports."""
 import sys
 from build123d import *
@@ -25,7 +25,7 @@ if __name__ == "__main__":
     export_stl(flat, f"{out}/deskcc_faceplate.stl", tolerance=0.02, angular_tolerance=0.15)
     bb = flat.bounding_box()
     print("faceplate", round(flat.volume / 1000, 1), "cm3", "size", round(bb.size.X, 1), round(bb.size.Y, 1), round(bb.size.Z, 1))
-    # quick test strip: only the USB edge (both slots + the two USB-side posts)
+    # quick test strip: only the USB edge (the slot + the two USB-side posts)
     strip = flat & (Pos(-dc.W / 2 + 10.5 - 5, 0, 0) * Box(31, 200, 100))
     export_stl(strip, f"{out}/deskcc_usb_strip.stl", tolerance=0.02, angular_tolerance=0.15)
     bb = strip.bounding_box()

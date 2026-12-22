@@ -39,6 +39,10 @@ ACTIVE_OFFSET = (-0.35, 2.0)         # face-local (x: - = USB/left side, y: + = 
 USB_NATIVE = (30.55, 1.97)           # J16 (board y, board z) -> PC data port. Elecrow's files say 31.55;
                                      # moved 1.0 toward the bottom edge after the test print (Dec 21)
 USB_UART = (48.55, 1.97)             # J1 CH340 flash/log port
+# Openings to cut (one only, Dec 21: cleaner look). Either port powers the board.
+#   USB_UART   = top port, CH340: what the firmware talks over today, and the flashing port
+#   USB_NATIVE = bottom port, straight to the P4's high-speed USB pins (480 Mbit/s): needs USB firmware first
+USB_OPENINGS = (USB_UART,)
 BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 
 # Controls
@@ -168,8 +172,8 @@ def build_shell():
     for h in holes:
         shell -= h
 
-    # --- side openings: USB-C x2, BOOT/RST pinholes (board x=0..132 -> left wall at x=-66) ---
-    for by, bz in (USB_NATIVE, USB_UART):
+    # --- side opening: USB-C (board x=0..132 -> left wall at x=-66) ---
+    for by, bz in USB_OPENINGS:
         x, y, z = board_to_face(132, by, bz)
         side = -W / 2
         # one straight slot through the wall, big enough for the plug's overmold

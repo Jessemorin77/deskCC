@@ -204,8 +204,12 @@ def build_shell():
             sx, sy = math.copysign(1, bx), (-1 if by < DEPTH / 2 else 1)
             fill = Pos(bx + sx * 4, by, 5) * Box(8, 7, 10) + Pos(bx, by + sy * 4, 5) * Box(7, 8, 10) \
                 + Pos(bx + sx * 4, by + sy * 4, 5) * Box(8, 8, 10)
-            shell = shell + Pos(bx, by, 5) * Cylinder(3.5, 10) + (fill & outer)
-            shell -= Pos(bx, by, 5) * Cylinder(1.25, 10.5)
+            # fuse cylinder + fill first, then add once: adding them separately to the shell silently dropped
+            # the cylinder at the back-right corner (Dec 26 print had a slot there)
+            post = (Pos(bx, by, 5) * Cylinder(3.5, 10) + fill) & outer
+            shell = shell + post
+            # pilot hole with a pointed top, so the slicer doesn't fill the blind hole with support
+            shell -= Pos(bx, by, 4.25) * Cylinder(1.25, 9) + Pos(bx, by, 8.75 + 0.7) * Cone(1.25, 0.05, 1.4)
     return shell
 
 

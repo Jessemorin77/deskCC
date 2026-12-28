@@ -31,8 +31,9 @@ def scene(with_board=None):
         parts.append((mesh_of(at * Pos(0, 0, 2.8) * knob), (0.13, 0.13, 0.15), 0.6))
     for i in (-1, 0, 1):
         at = dc.DECK.location * Pos(i * dc.KEY_PITCH, dc.CTRL_S, 0)
-        parts.append((mesh_of(at * Pos(0, 0, 3.3) * Box(15.6, 15.6, 6.6)), (0.15, 0.25, 0.60), 0.2))
-        parts.append((mesh_of(at * Pos(0, 0, 6.6) * extrude(Rectangle(18, 18), amount=7.5, taper=8)), (0.20, 0.20, 0.22), 0.4))
+        k = -dc.KEY_SINK
+        parts.append((mesh_of(at * Pos(0, 0, k + 3.0) * Box(15.6, 15.6, 6.0)), (0.88, 0.90, 0.93), 0.2))
+        parts.append((mesh_of(at * Pos(0, 0, k + 5.6) * extrude(Rectangle(18, 18), amount=8.5, taper=9)), (0.16, 0.16, 0.18), 0.4))
     if with_board:
         brd = import_step(with_board)
         keep = [x for x in brd.solids() if x.bounding_box().max.Y <= 85]

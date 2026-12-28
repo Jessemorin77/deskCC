@@ -25,8 +25,13 @@ BASE_T = 2.5
 # display front at z=-7.3, PCB -1.6..0, parts on back z>0.
 BOARD_W, BOARD_H = 132.0, 80.3
 DISP_T = 5.7                         # display module thickness (front of PCB)
-INSERT_HOLE_D = 3.9                  # heat-set insert 4.1 OD: ~0.2 interference once printed
-INSERT_BOSS_D = 7.2
+# Screen posts: M3x6 threads straight into the plastic. No heat-set inserts here: the glass edge is only 2.4 mm
+# (USB side) / 2.9 mm from the screw centre, so a 4.1 mm insert left a 0.1-0.6 mm wall that burst toward the
+# glass and stopped the screen going in (Dec 27 print).
+POST_HOLE_D = 2.7
+POST_SHIFT = 0.1                     # pilot moved away from the glass; PCB holes are 3.3, so 0.15 slack on M3
+POST_W = 8.0
+GLASS_GAP = 0.6                      # post face to glass, per side (was 0.3, too tight for a real print)
 BOARD_Y0 = 4.0                       # board bottom edge position along face
 MOUNT_HOLES = [(3, 3), (3, 77.3), (129, 3), (129, 77.3)]
 DISP_CENTER = (66.26, 40.15)         # display module centre (board coords)
@@ -49,6 +54,10 @@ BTN_BOOT_RST = [(27.14, 1.15), (33.64, 1.15)]   # K3/K4 side buttons on x=0 edge
 CTRL_S = 22.0                        # control centre along deck
 KNOB_X = 47.3
 KEY_PITCH = 19.05
+KEY_SINK = 6.0                       # switches sit this far below the deck so the housings are hidden (0 = flush plate)
+KEY_WELL = (2 * KEY_PITCH + 19.6, 19.6, 1.5)   # well opening: 18.2 caps + 0.7 all round, corner radius
+KEY_PLATE_T = 1.5
+WELL_WALL = 2.0
 # Measured parts (Jesse's caliper, 2026-11-15)
 #   DIYmall 12-LED ring: OD 37.1, ID 22.7, 2.6 total height at an LED, LEDs 4.5 sq, LED band dia 25..34
 #   EC11 (Zelphvt): body 13.6 x 11.7, threads 6.5 dia x 7.0 tall, tab 1.7 x 0.65,
@@ -151,27 +160,18 @@ def build_shell():
     shell -= FACE.location * Pos(wx, wy, 0) * extrude(
         Rectangle(WINDOW[0] + 3.2, WINDOW[1] + 3.2), amount=-1.6, taper=45)   # beveled bezel
 
-    # --- board standoffs: M3 heat-set inserts (measured 4.1 mm OD) -> 3.9 hole, 7.2 mm boss ---
-    holes = []
+    # --- board posts: flat-faced blocks backed onto the side walls, M3 straight into plastic ---
+    dcx = BOARD_W / 2 - DISP_CENTER[0]
     for bx, by in MOUNT_HOLES:
         x, y, _ = board_to_face(bx, by, 0)
-        boss = FACE.location * Pos(x, y, -WALL - DISP_T / 2 + 0.01) * Cylinder(INSERT_BOSS_D / 2, DISP_T)
-        # The glass passes 2.4 mm (USB side) / 2.9 mm (other side) from the screw centre, so the display
-        # clearance below has to flatten the inner side of each post. Back the post up on the other
-        # sides: a solid block out to the side wall, and up to the top wall for the upper two.
-        x_wall = math.copysign(W / 2 - WALL + 0.2, x)
-        y_hi = (FACE_LEN - WALL + 0.2) if by > BOARD_H / 2 else y + INSERT_BOSS_D / 2
-        y_lo = y - INSERT_BOSS_D / 2
-        block = FACE.location * Pos((x + x_wall) / 2, (y_lo + y_hi) / 2, -WALL - DISP_T / 2 + 0.01) * \
-            Box(abs(x_wall - x), y_hi - y_lo, DISP_T)
-        holes.append(FACE.location * Pos(x, y, -WALL - DISP_T / 2 - 0.5) * Cylinder(INSERT_HOLE_D / 2, DISP_T))
-        shell = shell + boss + block
-    # keep standoffs clear of the display module edge (0.3 mm clearance)
-    dcx = BOARD_W / 2 - DISP_CENTER[0]
-    shell -= FACE.location * Pos(dcx, BOARD_Y0 + DISP_CENTER[1], -WALL - DISP_T / 2) * Box(120.7 + 0.6, 76.3 + 0.6, DISP_T + 0.04)
-
-    for h in holes:
-        shell -= h
+        sx = math.copysign(1, x)
+        x_in = dcx + sx * (120.7 / 2 + GLASS_GAP)            # face toward the glass, straight (no corner hook)
+        x_out = sx * (W / 2 - WALL + 0.2)
+        y_lo = y - POST_W / 2
+        y_hi = (FACE_LEN - WALL + 0.2) if by > BOARD_H / 2 else y + POST_W / 2
+        zc = -WALL - DISP_T / 2 + 0.01
+        shell += FACE.location * Pos((x_in + x_out) / 2, (y_lo + y_hi) / 2, zc) * Box(abs(x_out - x_in), y_hi - y_lo, DISP_T)
+        shell -= FACE.location * Pos(x + sx * POST_SHIFT, y, zc - 0.5) * Cylinder(POST_HOLE_D / 2, DISP_T)
 
     # --- side opening: USB-C (board x=0..132 -> left wall at x=-66) ---
     for by, bz in USB_OPENINGS:
@@ -190,11 +190,18 @@ def build_shell():
         shell -= at * encoder_cut()
         if LED_RING:
             shell -= at * ring_pocket()
+    if KEY_SINK:
+        at = DECK.location * Pos(0, CTRL_S, 0)
+        L, D, r = KEY_WELL
+        tub = Pos(0, 0, -1) * extrude(RectangleRounded(L + 2 * WELL_WALL, D + 2 * WELL_WALL, r), amount=-(KEY_SINK + KEY_PLATE_T - 1))
+        shell += at * tub
+        shell -= at * Pos(0, 0, 1) * extrude(RectangleRounded(L, D, r), amount=-(KEY_SINK + 1))
     for i in (-1, 0, 1):
         at = DECK.location * Pos(i * KEY_PITCH, CTRL_S, 0)
-        shell -= at * Box(14.0, 14.0, 20)                      # MX plate cutout
-        thin = DECK_T - 1.5                                    # clip relief: leaves the 1.5 mm MX plate
-        shell -= at * Pos(0, 0, -DECK_T + thin / 2 - 0.01) * Box(16.0, 16.0, thin)
+        shell -= at * Box(14.0, 14.0, 24)                      # MX plate cutout
+        if not KEY_SINK:
+            thin = DECK_T - 1.5                                # clip relief: leaves the 1.5 mm MX plate
+            shell -= at * Pos(0, 0, -DECK_T + thin / 2 - 0.01) * Box(16.0, 16.0, thin)
 
     # --- base screw bosses ---
     for bx in (-(W / 2 - WALL - 3.5), W / 2 - WALL - 3.5):

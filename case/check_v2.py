@@ -25,6 +25,12 @@ if len(sys.argv) > 1:
         print("  tilt", ang, "out", out, "bezel hits:", vol(t * bez & body), "board hits:",
               round(sum(vol(t * s & body) for s in big), 2), "bottom edge z", round((t * bez).bounding_box().min.Z, 1))
     print("pull straight out 1 mm with hooks engaged ->", vol(Pos(*(fz * 1.0)) * bez & body), "mm3 blocking (want > 0)")
+# every base screw must have solid plastic right against the base around it
+for sx in (-1, 1):
+    for y in (v.BASE_SCREW_Y, v.DEPTH - 6.4):
+        x = sx * (v.SCREW_X if y < 50 else v.W / 2 - v.WALL - 3.8)
+        ring = Pos(x, y, v.SEAT + 0.15) * (Cylinder(2.8, 0.2) - Cylinder(1.5, 0.2))
+        print(f"base screw ({x:.0f},{y:.0f}) seat backed {vol(ring & body) / ring.volume:.0%}")
 # switches, encoders, hardware under the deck
 c = v.DECK.location * Pos(0, dc.CTRL_S, 0)
 for i in (-1, 0, 1):

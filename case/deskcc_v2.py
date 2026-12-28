@@ -129,7 +129,7 @@ def build_body():
         col = Pos((x0 + x1) / 2, y0 + 7.5 + 0.0, 10) * Box(x1 - x0, 17, 24)
         b += (col & under) - face_slab(-BIG, BEZEL_T) - face_slab(BEZEL_T - 1, BIG, 0.5, BIG)
         # rear base post
-        post = Pos(sx * (wall_in - 3.6), DEPTH - 6.4, 8) * Box(8, 8.6, 10)
+        post = Pos(sx * (wall_in - 3.6), DEPTH - 6.4, SEAT + 5) * Box(8, 8.6, 10)
         b += post & under
     b -= deck_slab(-BIG / 4, DECK_T) & face_slab(-BIG, 0)                   # room for the deck plate
     b -= deck_slab(-60, DECK_T) & face_slab(-1, BEZEL_T, -20, 1)
@@ -168,7 +168,7 @@ def build_base():
         for y in (BASE_SCREW_Y, DEPTH - 6.4):
             x = sx * (SCREW_X if y < 50 else W / 2 - WALL - 3.8)
             b -= Pos(x, y, Z0) * Cylinder(1.75, 10)
-            b -= Pos(x, y, Z0 + BASE_RECESS) * Cylinder(3.2, 2.6)                 # head recess 1.3 deep
+            b -= Pos(x, y, Z0 + BASE_RECESS) * Cylinder(3.2, 3.2)                 # head recess 1.6 deep: M3 pan head stays above the rim
         for y in (33, DEPTH - 20):
             b -= Pos(sx * 50, y, Z0 + BASE_RECESS) * Cylinder(5.2, 2.0)           # rubber feet, 1 mm recess
     return one(b)

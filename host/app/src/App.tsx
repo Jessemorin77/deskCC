@@ -162,6 +162,16 @@ export default function App() {
               onChange={(e) => update((c) => (c.volume_step = Math.max(1, Math.min(10, Number(e.target.value) || 2))))}
             />
           </label>
+          <label className="field narrow">
+            <span>Knob direction</span>
+            <select
+              value={cfg.reverse_knobs ? "reversed" : "normal"}
+              onChange={(e) => update((c) => (c.reverse_knobs = e.target.value === "reversed"))}
+            >
+              <option value="normal">Normal</option>
+              <option value="reversed">Reversed</option>
+            </select>
+          </label>
         </div>
       </section>
 

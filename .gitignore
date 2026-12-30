@@ -14,3 +14,4 @@ host/app/node_modules/
 host/app/src-tauri/gen/
 host/app/src-tauri/target/
 target/
+host/app/src-tauri/windows/ch340/

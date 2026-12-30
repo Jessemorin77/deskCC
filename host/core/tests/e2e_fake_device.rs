@@ -149,3 +149,27 @@ fn full_flow_against_fake_device() {
     drop(d2);
     handle.stop();
 }
+
+#[test]
+fn reverse_knobs_swaps_direction() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut cfg = Config::default();
+    cfg.link = format!("tcp:{}", l.local_addr().unwrap());
+    cfg.reverse_knobs = true;
+    let audio = mock::MockAudio::new();
+    let fg = std::sync::Arc::new(std::sync::Mutex::new(Some("cs2.exe".to_string())));
+    let handle = deskcc_core::spawn(cfg, move || mock::platform_with(audio, fg));
+
+    let mut d = FakeDevice::accept(&l);
+    d.expect("Hello", |m| matches!(m, HostMsg::Hello { .. }));
+    d.send(DevMsg::DeviceHello { proto: p::PROTO_VERSION, fw: "test".into(), hw: "fake".into() });
+    d.expect("Sessions", |m| matches!(m, HostMsg::Sessions(_)));
+
+    // Discord starts at 55: +3 detents now turns it down
+    d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 3 });
+    let hud = d.expect("HUD", |m| matches!(m, HostMsg::Hud { .. }));
+    assert!(matches!(&hud, HostMsg::Hud { volume: 49, name, .. } if name == "Discord"), "{hud:?}");
+
+    drop(d);
+    handle.stop();
+}

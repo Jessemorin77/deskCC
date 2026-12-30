@@ -639,8 +639,9 @@ impl<'a> Session<'a> {
                 // (v1.1: on the WebView tab the right knob will scroll the page instead)
                 let key = if source == p::source::KNOB_L { self.left_key.clone() } else { self.right_key.clone() };
                 let target_str = if source == p::source::KNOB_L { &prof.left_knob } else { &prof.right_knob };
+                let delta = if cfg.reverse_knobs { -(delta as i32) } else { delta as i32 };
                 match key {
-                    Some(k) => self.nudge(&k, delta as i32 * cfg.volume_step as i32, cfg)?,
+                    Some(k) => self.nudge(&k, delta * cfg.volume_step as i32, cfg)?,
                     None => {
                         let name = match Target::parse(target_str) {
                             Ok(Target::App(exe)) => format!("{} not running", pretty_exe(&exe)),

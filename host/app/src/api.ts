@@ -25,6 +25,7 @@ export interface Shortcut {
 export interface Config {
   link: string;
   volume_step: number;
+  reverse_knobs: boolean;
   profiles: Profile[];
   shortcuts: Shortcut[];
 }
@@ -46,6 +47,7 @@ const inTauri = "__TAURI_INTERNALS__" in window;
 const demoConfig: Config = {
   link: "auto",
   volume_step: 2,
+  reverse_knobs: false,
   profiles: [
     { name: "Default", match_exe: [], left_knob: "game_or_master", right_knob: "app:Discord.exe", left_press: "mute_target", right_press: "mute_target", key1: "tab:cycle", key1_long: "tab:home", key2: "mic_toggle", key2_long: "none", key3: "media:toggle", key3_long: "media:next" },
     { name: "CS2", match_exe: ["cs2.exe"], left_knob: "app:cs2.exe", right_knob: "app:Discord.exe", left_press: "mute_target", right_press: "mute_target", key1: "tab:cycle", key1_long: "tab:home", key2: "mic_toggle", key2_long: "none", key3: "media:toggle", key3_long: "media:next" },

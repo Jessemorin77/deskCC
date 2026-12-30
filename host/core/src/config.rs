@@ -139,6 +139,8 @@ pub struct Config {
     pub link: String,
     /// Volume change per knob detent, in percent.
     pub volume_step: u8,
+    /// Swap the turn direction of both knobs, for builds where clockwise turns the volume down.
+    pub reverse_knobs: bool,
     pub profiles: Vec<Profile>,
     pub shortcuts: Vec<Shortcut>,
 }
@@ -163,6 +165,7 @@ impl Default for Config {
         Self {
             link: "auto".into(),
             volume_step: 2,
+            reverse_knobs: false,
             profiles: vec![Profile::default(), cs2, siege],
             shortcuts: vec![
                 sc("Discord", "chat", "discord://", true),

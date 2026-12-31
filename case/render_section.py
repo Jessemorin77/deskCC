@@ -28,7 +28,7 @@ draw(ax, v.build_body(), "#C9CCD2", 2); draw(ax, v.build_deck(), "#5B606B", 3)
 draw(ax, v.build_bezel(), "#7C828F", 3); draw(ax, v.build_base(), "#3A3D45", 3)
 tips = []
 for s in v.DECK_SCREWS_S:
-    q = (v.DECK.location * Pos(X, s, -v.DECK_T - 2.6)).position
+    q = (v.DECK.location * Pos(X, s, -v.DECK_T - v.BOSS_L - v.BOSS_FIT - 1.8)).position
     screw(ax, q.Y, q.Z, v.d); tips.append(q)
 screw(ax, v.BASE_SCREW_Y, v.Z0 + v.BASE_RECESS + 1.6, 0, "#FFB23E")
 kw = dict(color="#EDEFF2", fontsize=15, ha="left", va="center")

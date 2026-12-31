@@ -24,6 +24,12 @@ TAB_X, TAB_W, TAB_Y = 51.0, 14.0, -15.0     # bezel tabs behind/below the deck e
 TAB_SCREW_Y = -11.0
 HOOK = 1.5
 SLOT_FRONT = 2.0        # hook slot starts this far ahead of the post back: sets the play at the top edge
+TOP_HOOKS, TOP_HOOK_W = (-38.0, 0.0, 38.0), 16.0    # hooks between the corner posts, so the top edge can't bow out
+RIB_Y0 = 82.8           # stiffening rib from just above the glass (ends at 82.0) to the top wall
+BOSS_D, BOSS_L, BOSS_FIT = 7.0, 5.0, 0.35            # deck screw bosses: thread depth for M3x6 up to M3x10
+SEAM, SEAM_RELIEF = 0.6, 0.25                        # groove along the outside seams: hides layer steps
+TRAY_X, TRAY_Y = 0.0, 74.0                           # strap-down pad for the button module (any size to 40 x 20)
+TIE_AT = ((-40, 52), (0, 50), (40, 52), (-40, 88), (40, 88))   # zip-tie bridges for the wires
 BIG = 400
 
 _, B, C, D0, E_, F_ = dc.PTS
@@ -69,6 +75,22 @@ def one(p):
     return s[0]
 
 
+def seam_chamfer(p, plane, depth):
+    """Chamfer a plate's outer edge where it meets the body. Faces up when printing, so it comes out crisp."""
+    c, e = SEAM, 0.5
+    tri = lambda o: Polygon((o + e, -depth - e), (o - c - e, -depth - e), (o + e, -depth + c + e), align=None)
+    side = extrude(Plane.XZ * tri(W / 2), amount=BIG / 2, both=True)
+    p -= plane.location * side
+    p -= plane.location * mirror(side, Plane.YZ)
+    if plane is FACE:       # top edge: the outer surface leans in with depth
+        end = FACE_LEN - depth * math.tan(f - math.radians(90 - TOP_ANG))
+        tri2 = Plane.YZ * tri(end)
+    else:                   # front edge: the front wall is vertical, the deck is not
+        end = -depth * math.tan(d)
+        tri2 = Plane.YZ * mirror(tri(-end), Plane.YZ)
+    return p - plane.location * extrude(tri2, amount=BIG / 2, both=True)
+
+
 def build_bezel():
     # runs down behind the deck plate to the deck's underside, so the two side seams meet in one line
     p = OUTER & (face_slab(0, BEZEL_T, 0, BIG) + (face_slab(0, BEZEL_T, -20, 0.5) & deck_slab(-60, DECK_T - 0.1)))
@@ -95,7 +117,14 @@ def build_bezel():
             sk = Plane.YZ * Polygon(*[(yy, -dd) for yy, dd in tri], align=None)     # local: X width, Y up, Z out
             p += FACE.location * Pos((lo + hi) / 2, 0, 0) * extrude(sk, amount=(hi - lo - 1) / 2, both=True)
         p -= FACE.location * Pos(x + sx * dc.POST_SHIFT, y, -(d1 - 5.2 / 2 + 0.01)) * Cylinder(PILOT / 2, 5.2)
-    return one(p)
+    p += face_slab(BEZEL_T - 0.1, BEZEL_T + 3.0, RIB_Y0, y_top, -56, 56)
+    d1 = BEZEL_T + dc.DISP_T
+    for hx in TOP_HOOKS:
+        p += face_slab(BEZEL_T - 0.1, d1, RIB_Y0, y_top, hx - TOP_HOOK_W / 2, hx + TOP_HOOK_W / 2)
+        tri = [(y_top - 0.2, d1 - 2.4 - 0.2), (y_top + HOOK, d1 - 2.4 + HOOK), (y_top + HOOK, d1), (y_top - 0.2, d1)]
+        sk = Plane.YZ * Polygon(*[(yy, -dd) for yy, dd in tri], align=None)
+        p += FACE.location * Pos(hx, 0, 0) * extrude(sk, amount=(TOP_HOOK_W - 1) / 2, both=True)
+    return one(seam_chamfer(p, FACE, BEZEL_T))
 
 
 def build_deck():
@@ -111,8 +140,12 @@ def build_deck():
     for sx in (-1, 1):
         p -= c * Pos(sx * dc.KNOB_X, 0, 0) * dc.encoder_cut()
         for s in DECK_SCREWS_S:
-            p -= DECK.location * Pos(sx * SCREW_X, s, -DECK_T + 3.6 / 2 - 0.01) * Cylinder(PILOT / 2, 3.6)
-    return one(p)
+            at = DECK.location * Pos(sx * SCREW_X, s, -DECK_T)
+            p += at * Pos(0, 0, -BOSS_L / 2 + 0.05) * Cylinder(BOSS_D / 2, BOSS_L + 0.1)
+            depth = 3.4 + BOSS_L
+            p -= at * Pos(0, 0, 3.4 - depth / 2 - 0.01) * Cylinder(PILOT / 2, depth)
+            p -= at * Pos(0, 0, -BOSS_L + 0.25) * Cone(1.65, PILOT / 2, 0.5)      # lead-in so the screw starts straight
+    return one(seam_chamfer(p, DECK, DECK_T))
 
 
 def build_body():
@@ -140,12 +173,14 @@ def build_body():
         b -= FACE.location * Pos(sx * TAB_X, TAB_SCREW_Y, -BEZEL_T - 2.4) * Cylinder(PILOT / 2, 5.0)
         for s in DECK_SCREWS_S:
             at = DECK.location * Pos(sx * SCREW_X, s, -DECK_T)
+            b -= at * Pos(0, 0, 5 - BOSS_L - BOSS_FIT) * Cylinder(BOSS_D / 2 + BOSS_FIT, 10)      # pocket for the deck's boss
+            at = at * Pos(0, 0, -BOSS_L - BOSS_FIT)
             b -= at * Cylinder(CLEAR / 2, 12)
             # driver bore from below, coned at 45 deg up to the clearance hole: nothing flat inside, so the
-            # slicer never fills it with support; the M3 head seats in the cone ~2.6 below the deck plate
+            # slicer never fills it with support; the M3 head seats in the cone ~1.8 below the boss
             cone_h = (HEAD - CLEAR) / 2
-            b -= at * Pos(0, 0, -1.6 - cone_h / 2) * Cone(HEAD / 2, CLEAR / 2, cone_h)
-            b -= at * Pos(0, 0, -1.6 - cone_h - 15 + 0.01) * Cylinder(HEAD / 2, 30)
+            b -= at * Pos(0, 0, -0.8 - cone_h / 2) * Cone(HEAD / 2, CLEAR / 2, cone_h)
+            b -= at * Pos(0, 0, -0.8 - cone_h - 15 + 0.01) * Cylinder(HEAD / 2, 30)
         for y in (BASE_SCREW_Y, DEPTH - 6.4):
             x = sx * (SCREW_X if y < 50 else wall_in - 3.8)
             b -= Pos(x, y, SEAT + 3.5) * Cylinder(PILOT / 2, 7.02) + Pos(x, y, SEAT + 7.7) * Cone(PILOT / 2, 0.05, 1.4)
@@ -154,6 +189,16 @@ def build_body():
         lo, hi = sorted((sx * x_in, sx * (wall_in + 0.01)))
         dtop = BEZEL_T + dc.DISP_T
         b -= face_slab(dtop - SLOT_FRONT, dtop + 0.6, FACE_LEN - WALL - 3, FACE_LEN - WALL + 0.45, lo, hi)
+    for hx in TOP_HOOKS:
+        b -= face_slab(dtop - SLOT_FRONT, dtop + 0.6, FACE_LEN - WALL - 3, FACE_LEN - WALL + 0.45,
+                       hx - TOP_HOOK_W / 2 - 0.5, hx + TOP_HOOK_W / 2 + 0.5)
+    # the outer 1 mm of the rim stays just clear of the plates: they seat on the rails, not on layer steps
+    rim = [(-W, -W / 2 + 1), (W / 2 - 1, W)]
+    for x0, x1 in rim:
+        b -= deck_slab(0, DECK_T + SEAM_RELIEF) & face_slab(-BIG, 0) & (Pos((x0 + x1) / 2, 0, 0) * Box(x1 - x0, BIG, BIG))
+        b -= face_slab(0, BEZEL_T + SEAM_RELIEF, 0, BIG, x0, x1)
+    b -= deck_slab(0, DECK_T + SEAM_RELIEF) & (Pos(0, 0.5 - 5, 0) * Box(BIG, 11, BIG))
+    b -= face_slab(0, BEZEL_T + SEAM_RELIEF, FACE_LEN - 1.2, BIG)
     for by, bz in dc.USB_OPENINGS:
         x, y, z = dc.board_to_face(132, by, bz)
         b -= FACE.location * Pos(-W / 2, y, z) * Rot(0, 90, 0) * dc.usb_slot(12)
@@ -171,6 +216,15 @@ def build_base():
             b -= Pos(x, y, Z0 + BASE_RECESS) * Cylinder(3.2, 3.2)                 # head recess 1.6 deep: M3 pan head stays above the rim
         for y in (33, DEPTH - 20):
             b -= Pos(sx * 50, y, Z0 + BASE_RECESS) * Cylinder(5.2, 2.0)           # rubber feet, 1 mm recess
+    top = Z0 + BASE_RECESS + BASE_T
+    # module pad: two rails with tunnels for two zip ties, so a module of any length can be strapped down
+    for sy in (-1, 1):
+        rail = Pos(TRAY_X, TRAY_Y + sy * 6.5, top + 1.95) * Box(44, 4, 4.1)
+        for tx in (-10, 10):
+            rail -= Pos(TRAY_X + tx, TRAY_Y + sy * 6.5, top + 1.1) * Box(4, 10, 2.2)
+        b += rail
+    for x, y in TIE_AT:                                                           # bridges, tie runs left-right
+        b += Pos(x, y, top + 1.95) * Box(5, 9, 4.1) - Pos(x, y, top + 1.1) * Box(20, 4, 2.2)
     return one(b)
 
 
@@ -184,7 +238,7 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     parts = dict(body=build_body(), bezel=build_bezel(), deck=build_deck(), base=build_base())
     pr = dict(body=parts["body"], bezel=flat(parts["bezel"], FACE), deck=flat(parts["deck"], DECK),
-              base=Pos(0, 0, 0) * (Rot(180, 0, 0) * parts["base"]))
+              base=parts["base"])
     for n, p in pr.items():
         bb = p.bounding_box(); p = Pos(-bb.center().X, -bb.center().Y, -bb.min.Z) * p
         export_stl(p, f"{out}/deskcc_v2_{n}.stl", tolerance=0.02, angular_tolerance=0.15)

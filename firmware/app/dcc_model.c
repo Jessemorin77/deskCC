@@ -48,6 +48,10 @@ const dcc_session_t *dcc_model_session_by_id(uint16_t id)
 
 const dcc_session_t *dcc_model_session_by_knob(uint8_t knob)
 {
+    if (g_model.have_knobs && (knob == DCC_KNOB_LEFT || knob == DCC_KNOB_RIGHT)) {
+        uint16_t id = g_model.knob_id[knob == DCC_KNOB_RIGHT]; /* both knobs may control the same session */
+        return id ? dcc_model_session_by_id(id) : NULL;
+    }
     for (int i = 0; i < g_model.session_count; i++)
         if (g_model.sessions[i].knob == knob) return &g_model.sessions[i];
     return NULL;
@@ -69,7 +73,9 @@ uint32_t dcc_model_now(uint32_t now_ms)
 uint32_t dcc_model_np_pos(uint32_t now_ms)
 {
     uint32_t pos = g_model.np.pos_s;
-    if (g_model.np.state == DCC_PLAY_PLAYING) pos += (now_ms - g_model.np_rx_ms) / 1000;
+    /* signed: a caller's timestamp may be slightly older than np_rx_ms, which must not wrap to "end of song" */
+    int32_t since = (int32_t)(now_ms - g_model.np_rx_ms);
+    if (g_model.np.state == DCC_PLAY_PLAYING && since > 0) pos += (uint32_t)since / 1000;
     if (g_model.np.dur_s && pos > g_model.np.dur_s) pos = g_model.np.dur_s;
     return pos;
 }

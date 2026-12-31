@@ -105,6 +105,13 @@ fn full_flow_against_fake_device() {
     assert!(matches!(&hud, HostMsg::Hud { volume: 61, name, .. } if name == "Discord"), "{hud:?}");
     assert!((audio.0.lock().unwrap().iter().find(|s| s.key == "app:discord.exe").unwrap().volume - 0.61).abs() < 1e-3);
 
+    // ---- a fast spin lands on the exact total, and the session list follows
+    for _ in 0..10 {
+        d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 1 });
+    }
+    d.expect("HUD at 81", |m| matches!(m, HostMsg::Hud { volume: 81, .. }));
+    d.expect("Sessions at 81", |m| matches!(m, HostMsg::Sessions(v) if v.iter().any(|s| s.knob == p::knob::RIGHT && s.volume == 81)));
+
     // ---- left knob push -> mute game
     d.send(DevMsg::Input { source: p::source::KNOB_L, kind: p::kind::PRESS, delta: 0 });
     d.send(DevMsg::Input { source: p::source::KNOB_L, kind: p::kind::RELEASE, delta: 0 });
@@ -163,7 +170,7 @@ fn reverse_knobs_swaps_direction() {
     let mut d = FakeDevice::accept(&l);
     d.expect("Hello", |m| matches!(m, HostMsg::Hello { .. }));
     d.send(DevMsg::DeviceHello { proto: p::PROTO_VERSION, fw: "test".into(), hw: "fake".into() });
-    d.expect("Sessions", |m| matches!(m, HostMsg::Sessions(_)));
+    d.expect("Knobs", |m| matches!(m, HostMsg::Knobs { step: -2, left, right } if *left != 0 && *right != 0));
 
     // Discord starts at 55: +3 detents now turns it down
     d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 3 });

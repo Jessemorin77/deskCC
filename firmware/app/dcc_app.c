@@ -18,6 +18,7 @@ static void copy_str(char *dst, size_t cap, const char *src)
 #define LINK_TIMEOUT_MS 5000
 #define LONG_PRESS_MS 500
 #define UI_TICK_MS 250
+#define PREDICT_MS 800 /* how long a local knob turn outranks volumes still in flight from the PC */
 
 static const dcc_app_port_t *port;
 static dcc_decoder_t dec;
@@ -27,6 +28,8 @@ static uint8_t tx_seq;
 static uint32_t last_rx_ms, last_activity_ms, last_ui_tick_ms, idle_ms = 120000;
 
 static struct { bool down, long_sent; uint32_t since; } btn[5];
+/* The volume shown for a knob that is being turned, before the PC has confirmed it. */
+static struct { bool on; uint16_t id; uint8_t vol; uint32_t at; } pred;
 
 static uint32_t now(void) { return port->now_ms(); }
 static void send(size_t n) { if (n) port->send(tx, n); }
@@ -71,6 +74,9 @@ static void apply(const dcc_host_msg_t *h)
     switch (h->type) {
     case DCC_H_HELLO:
         copy_str(m->host, sizeof m->host, h->u.hello.host.s);
+        m->have_knobs = false; /* an older PC app never sends these */
+        m->knob_step = 0;
+        pred.on = false;
         set_connected(true);
         send(dcc_enc_hello(SEQ, port->fw_version, port->hw_name, tx, sizeof tx));
         break;
@@ -83,9 +89,24 @@ static void apply(const dcc_host_msg_t *h)
         memcpy(m->sessions, h->u.sessions.items, sizeof(dcc_session_t) * h->u.sessions.count);
         dcc_ui_refresh_sessions();
         break;
-    case DCC_H_NOW_PLAYING:
-        m->np = h->u.now_playing;
-        m->np_rx_ms = t;
+    case DCC_H_KNOBS:
+        m->have_knobs = true;
+        m->knob_step = h->u.knobs.step;
+        m->knob_id[0] = h->u.knobs.left;
+        m->knob_id[1] = h->u.knobs.right;
+        dcc_ui_refresh_sessions();
+        break;
+    case DCC_H_NOW_PLAYING: {
+        const dcc_now_playing_t *n = &h->u.now_playing;
+        /* Routine re-sync of the song that is already running: positions are whole seconds, so keep
+         * our own clock unless it is really off. Otherwise the time would hop back and forth. */
+        int32_t off = (int32_t)dcc_model_np_pos(t) - (int32_t)n->pos_s;
+        bool keep = n->state == DCC_PLAY_PLAYING && m->np.state == DCC_PLAY_PLAYING && n->art_id == m->np.art_id &&
+                    n->dur_s == m->np.dur_s && !strcmp(n->title.s, m->np.title.s) && off >= -1 && off <= 1;
+        uint16_t pos = m->np.pos_s;
+        m->np = *n;
+        if (keep) m->np.pos_s = pos;
+        else m->np_rx_ms = t;
         if (m->np.art_id == 0 || m->np.state == DCC_PLAY_NONE) {
             for (int s = 0; s < 2; s++) {
                 if (m->art[s].complete) {
@@ -94,8 +115,9 @@ static void apply(const dcc_host_msg_t *h)
                 }
             }
         }
-        dcc_ui_refresh_now_playing();
+        dcc_ui_refresh_now_playing(t);
         break;
+    }
     case DCC_H_ART_BEGIN: {
         uint8_t s = h->u.art_begin.slot;
         if (s > 1 || h->u.art_begin.format != DCC_ART_FMT_RGB565) break; /* JPEG path: P4 hardware decoder, later */
@@ -133,9 +155,13 @@ static void apply(const dcc_host_msg_t *h)
         memcpy(m->shortcuts, h->u.shortcuts.items, sizeof(dcc_shortcut_t) * h->u.shortcuts.count);
         dcc_ui_refresh_shortcuts();
         break;
-    case DCC_H_HUD:
-        dcc_ui_show_hud(h->u.hud.name.s, h->u.hud.volume, h->u.hud.flags & DCC_SF_MUTED, t);
+    case DCC_H_HUD: {
+        /* While the knob is turning, answers to earlier clicks are still arriving: keep showing
+         * where the knob is now. dcc_app_tick() settles on the PC's value afterwards. */
+        uint8_t v = pred.on && pred.id == h->u.hud.session_id ? pred.vol : h->u.hud.volume;
+        dcc_ui_show_hud(h->u.hud.name.s, v, v, h->u.hud.flags & DCC_SF_MUTED, t);
         break;
+    }
     case DCC_H_MIC:
         m->mic_muted = h->u.mic.muted;
         dcc_ui_refresh_status();
@@ -194,11 +220,46 @@ static bool wake(void)
     return false;
 }
 
+static void show_session_hud(const dcc_session_t *s, uint8_t from, uint8_t volume, uint32_t t)
+{
+    const char *dash = strstr(s->name.s, " - ");
+    const char *name = (s->flags & DCC_SF_MASTER) ? "Master volume" : (s->flags & DCC_SF_MIC) ? "Microphone"
+                       : dash ? dash + 3 : s->name.s;
+    dcc_ui_show_hud(name, volume, from, s->flags & DCC_SF_MUTED, t);
+}
+
+/* Show the new volume right away; the PC's answer takes tens of milliseconds. */
+static void predict_rotate(uint8_t source, int8_t detents)
+{
+    dcc_model_t *m = dcc_model();
+    if (source > DCC_SRC_KNOB_R || !m->have_knobs || !m->knob_step) return;
+    const dcc_session_t *s = dcc_model_session_by_knob(source == DCC_SRC_KNOB_L ? DCC_KNOB_LEFT : DCC_KNOB_RIGHT);
+    if (!s) return;
+    uint32_t t = now();
+    uint8_t from = pred.on && pred.id == s->id ? pred.vol : s->volume;
+    int v = from + detents * m->knob_step;
+    pred.on = true;
+    pred.id = s->id;
+    pred.vol = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+    pred.at = t;
+    show_session_hud(s, from, pred.vol, t);
+}
+
+static void settle_prediction(uint32_t t)
+{
+    if (!pred.on || t - pred.at < PREDICT_MS) return;
+    pred.on = false;
+    const dcc_session_t *s = dcc_model_session_by_id(pred.id);
+    if (s && s->volume != pred.vol && dcc_ui_hud_visible()) show_session_hud(s, pred.vol, s->volume, t);
+}
+
 void dcc_app_rotate(uint8_t source, int8_t detents)
 {
-    wake();
+    last_activity_ms = now();
     if (dcc_app_connected()) send(dcc_enc_input(SEQ, source, DCC_KIND_ROTATE, detents, tx, sizeof tx));
     else if (port->fallback_input) port->fallback_input(source, DCC_KIND_ROTATE, detents);
+    if (dcc_app_connected()) predict_rotate(source, detents);
+    wake(); /* after the HUD is up, so the screen saver gives way straight to it */
 }
 
 void dcc_app_button(uint8_t source, bool down)
@@ -233,6 +294,7 @@ void dcc_app_tick(void)
         send(dcc_enc_hello(SEQ, port->fw_version, port->hw_name, tx, sizeof tx));
     }
     if (m->connected && !dcc_ui_is_ambient() && idle_ms && t - last_activity_ms > idle_ms) dcc_ui_set_ambient(true);
+    settle_prediction(t);
     if (t - last_ui_tick_ms >= UI_TICK_MS) {
         last_ui_tick_ms = t;
         dcc_ui_tick(t);

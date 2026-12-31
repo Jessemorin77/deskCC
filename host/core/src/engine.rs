@@ -25,6 +25,8 @@ const MEDIA_EVERY: Duration = Duration::from_millis(250);
 /// Album art goes out a few chunks per loop pass so it never holds up volume/media/stats updates.
 const ART_CHUNKS_PER_PASS: usize = 2;
 const NP_RESYNC: Duration = Duration::from_secs(5);
+/// While a knob is turning, polling (sessions, media, stats) waits so it can't hold up the volume.
+const TURN_QUIET: Duration = Duration::from_millis(100);
 const FOCUS_EVERY: Duration = Duration::from_millis(1000);
 const PING_EVERY: Duration = Duration::from_secs(2);
 const TIME_EVERY: Duration = Duration::from_secs(30);
@@ -132,6 +134,81 @@ fn run(mut cfg: Config, mut platform: Platform, control: Receiver<Control>, stat
     }
 }
 
+/// Merge back-to-back turns of the same knob, so a fast spin becomes one volume change instead of a queue.
+fn coalesce(events: Vec<p::DevMsg>) -> Vec<p::DevMsg> {
+    let mut out: Vec<p::DevMsg> = Vec::with_capacity(events.len());
+    for e in events {
+        if let (Some(p::DevMsg::Input { source: s0, kind: p::kind::ROTATE, delta: d0 }), p::DevMsg::Input { source, kind: p::kind::ROTATE, delta }) =
+            (out.last_mut(), &e)
+        {
+            if s0 == source {
+                if let Some(sum) = d0.checked_add(*delta) {
+                    *d0 = sum;
+                    continue;
+                }
+            }
+        }
+        out.push(e);
+    }
+    out
+}
+
+/// Decides when a now-playing reading is worth sending. Players report a wrong length or position for
+/// a moment now and then; a reading that contradicts the running song must repeat before it is believed.
+#[derive(Default)]
+struct NpFilter {
+    shown: Option<(p::NowPlaying, Instant)>,
+    doubt: Option<(p::NowPlaying, Instant)>,
+}
+
+impl NpFilter {
+    fn same_track(a: &p::NowPlaying, b: &p::NowPlaying) -> bool {
+        a.title == b.title && a.artist == b.artist && a.art_id == b.art_id
+    }
+
+    /// Where a reading taken at `at` would be by `now`.
+    fn expected_pos(n: &p::NowPlaying, at: Instant, now: Instant) -> u64 {
+        let run = if n.state == p::play::PLAYING { now.duration_since(at).as_secs() } else { 0 };
+        let pos = n.pos_s as u64 + run;
+        if n.dur_s > 0 { pos.min(n.dur_s as u64) } else { pos }
+    }
+
+    fn agrees(old: &(p::NowPlaying, Instant), new: &p::NowPlaying, now: Instant) -> bool {
+        old.0.state == new.state
+            && Self::same_track(&old.0, new)
+            && old.0.dur_s.abs_diff(new.dur_s) <= 1
+            && Self::expected_pos(&old.0, old.1, now).abs_diff(new.pos_s as u64) <= 2
+    }
+
+    /// Returns the message to send, if any.
+    fn update(&mut self, mut new: p::NowPlaying, now: Instant, force: bool) -> Option<p::NowPlaying> {
+        if let (Some(shown), false) = (&self.shown, force) {
+            if Self::agrees(shown, &new, now) {
+                self.doubt = None;
+                if now.duration_since(shown.1) < NP_RESYNC {
+                    return None;
+                }
+            } else {
+                let same = Self::same_track(&shown.0, &new);
+                // a new song, or play/pause, shows at once; "nothing playing" and odd timings must repeat
+                let instant = new.state != p::play::NONE && (!same || shown.0.state != new.state);
+                let repeated = self.doubt.as_ref().map_or(false, |d| Self::agrees(d, &new, now));
+                if !instant && !repeated {
+                    self.doubt = Some((new, now));
+                    return None;
+                }
+                if same && !repeated && new.dur_s == 0 && shown.0.dur_s > 0 {
+                    new.dur_s = shown.0.dur_s;
+                    new.pos_s = Self::expected_pos(&shown.0, shown.1, now) as u16;
+                }
+            }
+        }
+        self.doubt = None;
+        self.shown = Some((new.clone(), now));
+        Some(new)
+    }
+}
+
 struct Session<'a> {
     link: Link,
     platform: &'a mut Platform,
@@ -146,8 +223,9 @@ struct Session<'a> {
     foreground: Option<String>,
     left_key: Option<String>,
     right_key: Option<String>,
-    np_sent: Option<p::NowPlaying>,
-    np_sent_at: Instant,
+    np: NpFilter,
+    knobs_sent: Option<(i8, u16, u16)>,
+    last_turn: Option<Instant>,
     art_key: String,
     device_tab: u8,
     long_fired: [bool; 5],
@@ -184,8 +262,9 @@ impl<'a> Session<'a> {
             foreground: None,
             left_key: None,
             right_key: None,
-            np_sent: None,
-            np_sent_at: now,
+            np: NpFilter::default(),
+            knobs_sent: None,
+            last_turn: None,
             art_key: String::new(),
             device_tab: 0,
             long_fired: [false; 5],
@@ -230,31 +309,44 @@ impl<'a> Session<'a> {
             // while artwork is queued, don't idle: drain it as fast as the link takes it
             let wait = if self.art_queue.is_empty() { Duration::from_millis(20) } else { Duration::from_millis(1) };
             match self.events.recv_timeout(wait) {
-                Ok(Event::Dev(m)) => {
+                Ok(first) => {
+                    let mut msgs = vec![];
+                    let mut closed = false;
+                    for e in std::iter::once(first).chain(self.events.try_iter()) {
+                        match e {
+                            Event::Dev(m) => msgs.push(m),
+                            Event::Closed => closed = true,
+                        }
+                    }
                     self.last_rx = Instant::now();
-                    if let Err(e) = self.handle(m, cfg) {
-                        warn!("handling device message: {e:#}");
+                    for m in coalesce(msgs) {
+                        if let Err(e) = self.handle(m, cfg) {
+                            warn!("handling device message: {e:#}");
+                        }
+                    }
+                    if closed {
+                        return false;
                     }
                 }
-                Ok(Event::Closed) => return false,
                 Err(RecvTimeoutError::Disconnected) => return false,
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let now = Instant::now();
+            let turning = self.last_turn.map_or(false, |t| now.duration_since(t) < TURN_QUIET);
             let res: Result<()> = (|| {
-                if now.duration_since(t_stats) >= STATS_EVERY {
+                if !turning && now.duration_since(t_stats) >= STATS_EVERY {
                     t_stats = now;
                     self.send_stats()?;
                 }
-                if now.duration_since(t_sessions) >= SESSIONS_EVERY {
+                if !turning && now.duration_since(t_sessions) >= SESSIONS_EVERY {
                     t_sessions = now;
                     self.sync_sessions(cfg, false)?;
                 }
-                if now >= self.next_media {
+                if !turning && now >= self.next_media {
                     self.next_media = now + MEDIA_EVERY;
                     self.sync_media(false)?;
                 }
-                if now.duration_since(t_focus) >= FOCUS_EVERY {
+                if !turning && now.duration_since(t_focus) >= FOCUS_EVERY {
                     t_focus = now;
                     self.update_focus(cfg)?;
                 }
@@ -416,6 +508,12 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Volume change per detent, negative when the knobs are set to turn the other way.
+    fn step_pct(cfg: &Config) -> i32 {
+        let step = cfg.volume_step as i32;
+        if cfg.reverse_knobs { -step } else { step }
+    }
+
     /// Re-read audio sessions; send if anything changed (or `force`).
     fn sync_sessions(&mut self, cfg: &Config, force: bool) -> Result<()> {
         match self.platform.audio.sessions() {
@@ -488,6 +586,16 @@ impl<'a> Session<'a> {
                 self.send_mic()?;
             }
         }
+        // tell the device what a turn will do, so it can show it without waiting for us
+        let listed = |k: &Option<String>| k.as_ref().filter(|k| self.sessions.iter().any(|s| s.key == **k)).cloned();
+        let (l, r) = (listed(&self.left_key), listed(&self.right_key));
+        let left = l.map_or(0, |k| self.id_for(&k));
+        let right = r.map_or(0, |k| self.id_for(&k));
+        let step = Self::step_pct(cfg).clamp(-100, 100) as i8;
+        if force || self.knobs_sent != Some((step, left, right)) {
+            self.send(&p::HostMsg::Knobs { step, left, right })?;
+            self.knobs_sent = Some((step, left, right));
+        }
         Ok(())
     }
 
@@ -531,13 +639,8 @@ impl<'a> Session<'a> {
             },
             None => p::NowPlaying::default(),
         };
-        let same_track = self.np_sent.as_ref().map_or(false, |o| {
-            o.state == np.state && o.title == np.title && o.artist == np.artist && o.art_id == np.art_id && o.dur_s == np.dur_s
-        });
-        if force || !same_track || self.np_sent_at.elapsed() >= NP_RESYNC {
-            self.send(&p::HostMsg::NowPlaying(np.clone()))?;
-            self.np_sent = Some(np);
-            self.np_sent_at = Instant::now();
+        if let Some(np) = self.np.update(np, Instant::now(), force) {
+            self.send(&p::HostMsg::NowPlaying(np))?;
         }
         if let Some(i) = info {
             if force || i.art_key != self.art_key {
@@ -639,9 +742,11 @@ impl<'a> Session<'a> {
                 // (v1.1: on the WebView tab the right knob will scroll the page instead)
                 let key = if source == p::source::KNOB_L { self.left_key.clone() } else { self.right_key.clone() };
                 let target_str = if source == p::source::KNOB_L { &prof.left_knob } else { &prof.right_knob };
-                let delta = if cfg.reverse_knobs { -(delta as i32) } else { delta as i32 };
                 match key {
-                    Some(k) => self.nudge(&k, delta * cfg.volume_step as i32, cfg)?,
+                    Some(k) => {
+                        self.nudge(&k, delta as i32 * Self::step_pct(cfg))?;
+                        self.last_turn = Some(Instant::now());
+                    }
                     None => {
                         let name = match Target::parse(target_str) {
                             Ok(Target::App(exe)) => format!("{} not running", pretty_exe(&exe)),
@@ -706,16 +811,14 @@ impl<'a> Session<'a> {
         self.sessions.iter().find(|s| s.key == key)
     }
 
-    fn nudge(&mut self, key: &str, delta_pct: i32, cfg: &Config) -> Result<()> {
-        // read fresh so rapid detents accumulate correctly
-        if let Ok(v) = self.platform.audio.sessions() {
-            self.sessions = v;
-        }
-        let Some(s) = self.session(key).cloned() else { return Ok(()) };
+    /// Listing the sessions is slow on Windows, so this works from the last poll (at most 150 ms old)
+    /// and leaves the re-read to the main loop, once the knob rests.
+    fn nudge(&mut self, key: &str, delta_pct: i32) -> Result<()> {
+        let Some(s) = self.sessions.iter_mut().find(|s| s.key == key) else { return Ok(()) };
         let cur = (s.volume * 100.0).round() as i32;
         let new = (cur + delta_pct).clamp(0, 100);
+        s.volume = new as f32 / 100.0;
         self.platform.audio.set_volume(key, new as f32 / 100.0)?;
-        self.sync_sessions(cfg, false)?;
         self.hud(key)
     }
 
@@ -805,5 +908,53 @@ pub fn local_utc_offset_min() -> i16 {
     #[cfg(not(windows))]
     {
         std::env::var("DESKCC_TZ_OFFSET_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn np(state: u8, title: &str, pos_s: u16, dur_s: u16) -> p::NowPlaying {
+        p::NowPlaying { state, title: title.into(), pos_s, dur_s, ..Default::default() }
+    }
+    fn turn(source: u8, delta: i8) -> p::DevMsg {
+        p::DevMsg::Input { source, kind: p::kind::ROTATE, delta }
+    }
+
+    #[test]
+    fn fast_turns_merge_but_keep_order() {
+        let press = p::DevMsg::Input { source: 0, kind: p::kind::PRESS, delta: 0 };
+        let got = coalesce(vec![turn(0, 1), turn(0, 2), turn(1, -1), press.clone(), turn(0, 1), turn(0, -1)]);
+        assert_eq!(got, vec![turn(0, 3), turn(1, -1), press, turn(0, 0)]);
+        assert_eq!(coalesce(vec![turn(0, 100), turn(0, 100)]).len(), 2, "never overflows");
+    }
+
+    #[test]
+    fn flapping_song_length_is_not_sent() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let mut f = NpFilter::default();
+        assert!(f.update(np(1, "A", 10, 200), t0, false).is_some());
+        // every other poll claims a length of 0, or the very end of the song
+        for i in 1..16u64 {
+            let r = match i % 4 { 1 => np(1, "A", 0, 0), 3 => np(1, "A", 200, 200), _ => np(1, "A", 10 + (i / 4) as u16, 200) };
+            assert!(f.update(r, t0 + ms(250 * i), false).is_none(), "poll {i}");
+        }
+    }
+
+    #[test]
+    fn real_changes_get_through() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let mut f = NpFilter::default();
+        f.update(np(1, "A", 10, 200), t0, false);
+        assert!(f.update(np(2, "A", 10, 200), t0 + ms(250), false).is_some(), "pause shows at once");
+        assert!(f.update(np(1, "A", 10, 200), t0 + ms(500), false).is_some());
+        assert!(f.update(np(1, "A", 120, 200), t0 + ms(750), false).is_none());
+        assert_eq!(f.update(np(1, "A", 120, 200), t0 + ms(1000), false).unwrap().pos_s, 120, "a seek shows on the second poll");
+        assert!(f.update(np(1, "B", 0, 180), t0 + ms(1250), false).is_some(), "next song shows at once");
+        assert!(f.update(np(0, "", 0, 0), t0 + ms(1500), false).is_none());
+        assert!(f.update(np(0, "", 0, 0), t0 + ms(1750), false).is_some(), "stopped shows on the second poll");
+        assert!(f.update(np(1, "B", 5, 180), t0 + ms(2000), false).is_some());
+        assert!(f.update(np(1, "B", 10, 180), t0 + ms(7100), false).is_some(), "periodic re-sync");
     }
 }

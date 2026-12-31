@@ -38,6 +38,10 @@ typedef struct {
 
     dcc_art_t art[2]; /* [DCC_ART_SLOT_SMALL], [DCC_ART_SLOT_LARGE] */
 
+    bool have_knobs;      /* PC told us what each knob controls (DCC_H_KNOBS) */
+    int8_t knob_step;     /* signed volume % per detent */
+    uint16_t knob_id[2];  /* session per knob, [0] left, [1] right; 0 = none */
+
     uint8_t shortcut_count;
     dcc_shortcut_t shortcuts[DCC_MAX_SHORTCUTS];
 

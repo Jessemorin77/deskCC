@@ -112,6 +112,9 @@ pub enum HostMsg {
     SetTab { tab: u8 },
     Time { unix: u32, tz_offset_min: i16 },
     Ping { nonce: u32 },
+    /// What each knob controls right now (0 = nothing) and the signed volume change per detent, so the
+    /// device can move its on-screen volume immediately instead of waiting for the PC's answer.
+    Knobs { step: i8, left: u16, right: u16 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,6 +216,7 @@ impl HostMsg {
             HostMsg::SetTab { .. } => 0x0B,
             HostMsg::Time { .. } => 0x0C,
             HostMsg::Ping { .. } => 0x0D,
+            HostMsg::Knobs { .. } => 0x0E,
         }
     }
 
@@ -256,6 +260,7 @@ impl HostMsg {
             HostMsg::SetTab { tab } => { w.u8(*tab); }
             HostMsg::Time { unix, tz_offset_min } => { w.u32(*unix).i16(*tz_offset_min); }
             HostMsg::Ping { nonce } => { w.u32(*nonce); }
+            HostMsg::Knobs { step, left, right } => { w.i8(*step).u16(*left).u16(*right); }
         }
         w.0
     }
@@ -298,6 +303,7 @@ impl HostMsg {
             0x0B => HostMsg::SetTab { tab: r.u8()? },
             0x0C => HostMsg::Time { unix: r.u32()?, tz_offset_min: r.i16()? },
             0x0D => HostMsg::Ping { nonce: r.u32()? },
+            0x0E => HostMsg::Knobs { step: r.i8()?, left: r.u16()?, right: r.u16()? },
             other => return Err(DecodeError::UnknownType(other)),
         })
     }

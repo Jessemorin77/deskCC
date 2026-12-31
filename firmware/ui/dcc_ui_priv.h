@@ -74,13 +74,18 @@ void tab_webview_build(lv_obj_t *parent);
 
 uint32_t ui_now_ms(void);
 
+/* lv_label_set_text always redraws, even for identical text; these don't. */
+void ui_set_text(lv_obj_t *label, const char *text);
+void ui_set_textf(lv_obj_t *label, const char *fmt, ...) LV_FORMAT_ATTRIBUTE(2, 3);
+
 /* HUD-style helpers */
 lv_obj_t *ui_hud_caption(lv_obj_t *parent, uint32_t color, const char *text); /* Chakra 12, letter-spaced */
 lv_obj_t *ui_dot(lv_obj_t *parent, uint32_t color, bool glow);
 /* A ring of n short radial segments (lv_line), sweeping `sweep` degrees from `start` (0 = up, clockwise). */
-typedef struct { lv_obj_t *seg[40]; lv_point_precise_t pts[40][2]; int n; } ui_seg_ring_t;
+typedef struct { lv_obj_t *seg[40]; lv_point_precise_t pts[40][2]; uint32_t color[40]; int n; } ui_seg_ring_t;
 void ui_seg_ring_create(ui_seg_ring_t *r, lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r_in, int32_t r_out,
                         int n, int32_t start_deg, int32_t sweep_deg, int32_t width);
+void ui_seg_ring_color(ui_seg_ring_t *r, int i, uint32_t color); /* redraws only if it changed */
 void ui_seg_ring_set(ui_seg_ring_t *r, int lit, uint32_t on, uint32_t hot, int hot_from, uint32_t off);
 
 /* Boot animation (dcc_ui_boot.c): plays once over everything, then calls done. Tap skips. */

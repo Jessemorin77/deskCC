@@ -13,7 +13,13 @@ This is the same UI, app logic and protocol as the simulator. The only new code 
 
 All 13 source files compile cleanly against ESP-IDF v5.5.6 headers with IDF's full warning set.
 
+## Update a board without ESP-IDF (Windows)
+
+Download **DeskCC-board-update** from a "Board firmware" run on the Actions tab, unzip it, plug the board in and double-click **Update DeskCC board.bat**.
+
 ## Build and flash (Windows)
+
+Use ESP-IDF **v5.5.2 or newer** in the 5.5 line (v5.5.6 is what we test). Older ones ignore the 200 MHz PSRAM setting and run it at 20 MHz.
 
 1. Install **ESP-IDF v5.5.x** with Espressif's Windows installer (esp-idf-tools-setup). Then open **"ESP-IDF 5.5 PowerShell"**.
 2. If `firmware/third_party/lvgl` isn't there yet, get LVGL:

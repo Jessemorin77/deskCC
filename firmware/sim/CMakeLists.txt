@@ -51,3 +51,14 @@ target_link_libraries(deskcc-sim PRIVATE lvgl ${SDL2_LIBRARIES} ${EXTRA_LIBS})
 if(WIN32)
   target_link_options(deskcc-sim PRIVATE -static-libgcc -static)
 endif()
+
+# UI/app checks with a fake clock and a fake PC: cmake --build . --target ui-test && ./ui-test
+add_executable(ui-test EXCLUDE_FROM_ALL
+  test_ui.c ${FW}/proto/dcc_proto.c ${FW}/app/dcc_model.c ${FW}/app/dcc_app.c ${FW}/ui/dcc_ui.c ${FW}/ui/dcc_ui_tabs.c
+  ${FW}/ui/dcc_hud_12.c ${FW}/ui/dcc_hud_16.c ${FW}/ui/dcc_hud_20.c ${FW}/ui/dcc_hud_28.c ${FW}/ui/dcc_hud_46.c
+  ${FW}/ui/dcc_hud_104.c ${FW}/ui/dcc_font_clock.c ${FW}/ui/dcc_font_title.c
+)
+target_compile_definitions(ui-test PRIVATE DCC_NO_BOOT_ANIM)
+target_include_directories(ui-test PRIVATE ${FW}/proto ${FW}/app ${FW}/ui ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(ui-test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(ui-test PRIVATE lvgl ${SDL2_LIBRARIES} ${EXTRA_LIBS})

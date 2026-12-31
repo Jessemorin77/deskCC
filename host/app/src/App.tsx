@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, Config, Profile, Shortcut, Status } from "./api";
+import Deck, { OBS_ACTIONS } from "./Deck";
+import ObsSection from "./ObsSection";
 
 const PRESS_OPTIONS: [string, string][] = [
   ["none", "Nothing"],
@@ -13,6 +15,8 @@ const PRESS_OPTIONS: [string, string][] = [
   ["tab:volumes", "Volumes tab"],
   ["tab:system", "System tab"],
   ["tab:music", "Music tab"],
+  ["tab:deck", "Deck tab (buttons)"],
+  ...OBS_ACTIONS,
 ];
 const ICONS = ["generic", "record", "clip", "camera", "chat", "game", "globe", "music"];
 const SLEEP_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120];
@@ -204,6 +208,8 @@ export default function App() {
         </div>
       </section>
 
+      <ObsSection cfg={cfg} obs={status?.obs} update={update} />
+
       <section>
         <h2>Profiles</h2>
         <p className="hint">A profile switches on automatically when its game is in the foreground.</p>
@@ -279,6 +285,8 @@ export default function App() {
           )}
         </div>
       </section>
+
+      <Deck cfg={cfg} apps={status?.apps ?? []} obs={status?.obs} update={update} />
 
       <section>
         <h2>Shortcuts</h2>

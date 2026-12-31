@@ -34,7 +34,7 @@ add_executable(deskcc-sim
   ${FW}/app/dcc_model.c
   ${FW}/app/dcc_app.c
   ${FW}/ui/dcc_ui.c
-  ${FW}/ui/dcc_ui_tabs.c
+  ${FW}/ui/dcc_ui_tabs.c ${FW}/ui/dcc_ui_deck.c
   ${FW}/ui/dcc_ui_boot.c
   ${FW}/ui/dcc_hud_12.c
   ${FW}/ui/dcc_hud_16.c
@@ -54,7 +54,7 @@ endif()
 
 # UI/app checks with a fake clock and a fake PC: cmake --build . --target ui-test && ./ui-test
 add_executable(ui-test EXCLUDE_FROM_ALL
-  test_ui.c ${FW}/proto/dcc_proto.c ${FW}/app/dcc_model.c ${FW}/app/dcc_app.c ${FW}/ui/dcc_ui.c ${FW}/ui/dcc_ui_tabs.c
+  test_ui.c ${FW}/proto/dcc_proto.c ${FW}/app/dcc_model.c ${FW}/app/dcc_app.c ${FW}/ui/dcc_ui.c ${FW}/ui/dcc_ui_tabs.c ${FW}/ui/dcc_ui_deck.c
   ${FW}/ui/dcc_hud_12.c ${FW}/ui/dcc_hud_16.c ${FW}/ui/dcc_hud_20.c ${FW}/ui/dcc_hud_28.c ${FW}/ui/dcc_hud_46.c
   ${FW}/ui/dcc_hud_104.c ${FW}/ui/dcc_font_clock.c ${FW}/ui/dcc_font_title.c
 )

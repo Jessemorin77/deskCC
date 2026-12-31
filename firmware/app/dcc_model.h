@@ -45,6 +45,12 @@ typedef struct {
     uint8_t shortcut_count;
     dcc_shortcut_t shortcuts[DCC_MAX_SHORTCUTS];
 
+    uint8_t deck_count;
+    dcc_deck_btn_t deck[DCC_MAX_DECK];
+
+    uint8_t obs_flags;    /* DCC_OF_* */
+    uint32_t obs_rec_s, obs_rx_ms; /* recording length when received */
+
     uint32_t time_unix;   /* local wall-clock seconds at time_rx_ms; 0 = unknown */
     uint32_t time_rx_ms;
 
@@ -62,6 +68,8 @@ const dcc_session_t *dcc_model_session_by_flag(uint8_t flag);
 
 /* Current local time (seconds); 0 if unknown. */
 uint32_t dcc_model_now(uint32_t now_ms);
+/* Seconds OBS has been recording, counted on while it isn't paused. */
+uint32_t dcc_model_rec_s(uint32_t now_ms);
 /* Current playback position in seconds, extrapolated while playing. */
 uint32_t dcc_model_np_pos(uint32_t now_ms);
 

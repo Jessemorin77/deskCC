@@ -184,6 +184,18 @@ bool dcc_host_decode(uint8_t type, uint8_t seq, const uint8_t *body, uint16_t le
     case DCC_H_PING: m->u.ping.nonce = r_u32(&r); break;
     case DCC_H_KNOBS: m->u.knobs.step = (int8_t)r_u8(&r); m->u.knobs.left = r_u16(&r); m->u.knobs.right = r_u16(&r); break;
     case DCC_H_SLEEP: m->u.sleep.after_s = r_u16(&r); break;
+    case DCC_H_DECK: {
+        uint8_t n = r_u8(&r);
+        if (n > DCC_MAX_DECK) return false;
+        m->u.deck.count = n;
+        for (uint8_t k = 0; k < n && r.ok; k++) {
+            dcc_deck_btn_t *b = &m->u.deck.items[k];
+            b->id = r_u8(&r); b->flags = r_u8(&r); b->icon = r_u8(&r); b->color = r_u8(&r); r_str(&r, &b->label);
+        }
+        break;
+    }
+    case DCC_H_OBS: m->u.obs.flags = r_u8(&r); m->u.obs.record_s = r_u32(&r); break;
+    case DCC_H_NOTICE: r_str(&r, &m->u.notice.text); break;
     default: return false;
     }
     return r.ok;
@@ -221,6 +233,8 @@ size_t dcc_enc_shortcut(uint8_t seq, uint8_t id, uint8_t *out, size_t cap)
 { wr_t w = {0}; w_u8(&w, DCC_ACT_SHORTCUT); w_u8(&w, id); FINISH(DCC_D_ACTION); }
 size_t dcc_enc_mic_toggle(uint8_t seq, uint8_t *out, size_t cap)
 { wr_t w = {0}; w_u8(&w, DCC_ACT_MIC_TOGGLE); FINISH(DCC_D_ACTION); }
+size_t dcc_enc_deck(uint8_t seq, uint8_t id, uint8_t *out, size_t cap)
+{ wr_t w = {0}; w_u8(&w, DCC_ACT_DECK); w_u8(&w, id); FINISH(DCC_D_ACTION); }
 size_t dcc_enc_tab(uint8_t seq, uint8_t tab, uint8_t *out, size_t cap)
 { wr_t w = {0}; w_u8(&w, tab); FINISH(DCC_D_TAB); }
 size_t dcc_enc_art_request(uint8_t seq, uint32_t art_id, uint8_t slot, uint8_t *out, size_t cap)

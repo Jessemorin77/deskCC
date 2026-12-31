@@ -105,6 +105,14 @@ fn full_flow_against_fake_device() {
     assert!(matches!(&hud, HostMsg::Hud { volume: 61, name, .. } if name == "Discord"), "{hud:?}");
     assert!((audio.0.lock().unwrap().iter().find(|s| s.key == "app:discord.exe").unwrap().volume - 0.61).abs() < 1e-3);
 
+    // ---- button screen: a mute button works and lights up; OBS buttons are dim without OBS
+    d.send(DevMsg::Action(p::Action::Deck { id: 5 }));
+    d.expect("lit mute button", |m| matches!(m, HostMsg::Deck(b) if b.len() == 12 && b[5].flags == p::dflag::ON && b[0].flags == p::dflag::DIM));
+    d.send(DevMsg::Action(p::Action::Deck { id: 5 }));
+    d.expect("unlit again", |m| matches!(m, HostMsg::Deck(b) if b[5].flags == 0));
+    d.send(DevMsg::Action(p::Action::Deck { id: 0 }));
+    d.expect("reason", |m| matches!(m, HostMsg::Notice { text } if text.contains("OBS")));
+
     // ---- a fast spin lands on the exact total, and the session list follows
     for _ in 0..10 {
         d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 1 });

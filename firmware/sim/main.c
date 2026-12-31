@@ -266,7 +266,7 @@ static void shots_step(void)
     case 3: dcc_ui_set_tab(DCC_TAB_VOLUMES); save_bmp("02_volumes"); step++; break;
     case 4: dcc_ui_set_tab(DCC_TAB_SYSTEM); save_bmp("03_system"); step++; break;
     case 5: dcc_ui_set_tab(DCC_TAB_MUSIC); save_bmp("04_music"); step++; break;
-    case 6: dcc_ui_set_tab(DCC_TAB_WEBVIEW); save_bmp("05_webview"); step++; break;
+    case 6: dcc_ui_set_tab(DCC_TAB_DECK); save_bmp("05_deck"); step++; break;
     case 7: dcc_ui_set_tab(DCC_TAB_HOME); dcc_app_rotate(DCC_SRC_KNOB_R, 3); wait_until = t + 500; step++; break;
     case 8: save_bmp("06_hud_right_knob"); step++; break;
     case 9: dcc_app_button(DCC_SRC_KNOB_L, true); dcc_app_button(DCC_SRC_KNOB_L, false); wait_until = t + 500; step++; break;
@@ -276,7 +276,9 @@ static void shots_step(void)
     case 13: save_bmp("08_volumes_after_mutes"); step++; break;
     case 14: dcc_app_button(DCC_SRC_KEY3, true); dcc_app_button(DCC_SRC_KEY3, false); wait_until = t + 600; step++; break;
     case 15: dcc_ui_set_tab(DCC_TAB_MUSIC); save_bmp("09_music_paused"); step++; break;
-    case 16: dcc_ui_set_ambient(true); save_bmp("10_ambient"); step++; break;
+    case 16: dcc_ui_set_tab(DCC_TAB_DECK); dcc_app_deck_press(0); wait_until = t + 1500; step++; break;
+    case 17: save_bmp("10_deck_after_record"); step++; break;
+    case 18: dcc_ui_set_ambient(true); save_bmp("11_ambient"); step++; break;
     default: running = 0; break;
     }
 }

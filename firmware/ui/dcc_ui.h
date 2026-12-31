@@ -15,6 +15,7 @@ typedef struct {
     void (*toggle_mute)(uint16_t session);
     void (*media)(uint8_t cmd);
     void (*shortcut)(uint8_t id);
+    void (*deck)(uint8_t id);
     void (*mic_toggle)(void);
     void (*tab_changed)(uint8_t tab);
     void (*user_activity)(void); /* any touch: resets the idle timer */
@@ -28,6 +29,9 @@ void dcc_ui_refresh_sessions(void);
 void dcc_ui_refresh_now_playing(uint32_t now_ms);
 void dcc_ui_refresh_art(uint8_t slot);
 void dcc_ui_refresh_shortcuts(void);
+void dcc_ui_refresh_deck(void);
+void dcc_ui_refresh_obs(uint32_t now_ms);
+void dcc_ui_notice(const char *text, uint32_t now_ms); /* a line at the bottom for a few seconds */
 void dcc_ui_refresh_status(void); /* connection, profile, mic, clock */
 void dcc_ui_tick(uint32_t now_ms);  /* call ~every 250 ms: clock, progress bar, timeouts */
 

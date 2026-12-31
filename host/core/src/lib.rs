@@ -5,6 +5,7 @@ pub mod backend;
 pub mod config;
 pub mod engine;
 pub mod mock;
+pub mod obs;
 pub mod stats;
 pub mod transport;
 #[cfg(windows)]

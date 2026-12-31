@@ -44,12 +44,14 @@ static void cb_set_volume(uint16_t s, uint8_t v) { if (dcc_app_connected()) send
 static void cb_toggle_mute(uint16_t s) { if (dcc_app_connected()) send(dcc_enc_toggle_mute(SEQ, s, tx, sizeof tx)); }
 static void cb_media(uint8_t c) { if (dcc_app_connected()) send(dcc_enc_media(SEQ, c, tx, sizeof tx)); }
 static void cb_shortcut(uint8_t id) { if (dcc_app_connected()) send(dcc_enc_shortcut(SEQ, id, tx, sizeof tx)); }
+void dcc_app_deck_press(uint8_t id) { if (dcc_app_connected()) send(dcc_enc_deck(SEQ, id, tx, sizeof tx)); }
 static void cb_mic(void) { if (dcc_app_connected()) send(dcc_enc_mic_toggle(SEQ, tx, sizeof tx)); }
 static void cb_tab(uint8_t t) { if (dcc_app_connected()) send(dcc_enc_tab(SEQ, t, tx, sizeof tx)); }
 static void cb_activity(void) { last_activity_ms = now(); }
 
 static const dcc_ui_cbs_t ui_cbs = {
     .set_volume = cb_set_volume, .toggle_mute = cb_toggle_mute, .media = cb_media, .shortcut = cb_shortcut,
+    .deck = dcc_app_deck_press,
     .mic_toggle = cb_mic, .tab_changed = cb_tab, .user_activity = cb_activity,
 };
 
@@ -62,6 +64,7 @@ static void set_connected(bool c)
     m->connected = c;
     if (!c) {
         m->profile[0] = 0;
+        m->obs_flags = 0; /* don't claim to be recording when we can't know */
         dcc_ui_set_ambient(false);
     }
     dcc_ui_refresh_status();
@@ -77,6 +80,7 @@ static void apply(const dcc_host_msg_t *h)
         m->have_knobs = false; /* an older PC app never sends these */
         m->knob_step = 0;
         pred.on = false;
+        m->obs_flags = 0;
         set_connected(true);
         send(dcc_enc_hello(SEQ, port->fw_version, port->hw_name, tx, sizeof tx));
         break;
@@ -95,6 +99,20 @@ static void apply(const dcc_host_msg_t *h)
         m->knob_id[0] = h->u.knobs.left;
         m->knob_id[1] = h->u.knobs.right;
         dcc_ui_refresh_sessions();
+        break;
+    case DCC_H_DECK:
+        m->deck_count = h->u.deck.count;
+        memcpy(m->deck, h->u.deck.items, sizeof m->deck[0] * h->u.deck.count);
+        dcc_ui_refresh_deck();
+        break;
+    case DCC_H_OBS:
+        m->obs_flags = h->u.obs.flags;
+        m->obs_rec_s = h->u.obs.record_s;
+        m->obs_rx_ms = t;
+        dcc_ui_refresh_obs(t);
+        break;
+    case DCC_H_NOTICE:
+        dcc_ui_notice(h->u.notice.text.s, t);
         break;
     case DCC_H_SLEEP:
         dcc_app_set_idle_ms(h->u.sleep.after_s * 1000u);

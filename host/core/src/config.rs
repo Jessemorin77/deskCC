@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::obs::ObsCmd;
+
 /// What a knob controls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -27,6 +29,11 @@ pub enum Binding {
     Shortcut(u8),
     /// Mute/unmute the knob's own target (only meaningful on knob pushes).
     MuteTarget,
+    Obs(ObsCmd),
+    /// Mute/unmute one app, by exe name
+    MuteApp(String),
+    /// Open a URL, app or file
+    Open(String),
 }
 
 impl Target {
@@ -68,9 +75,17 @@ impl Binding {
             "tab:volumes" => Binding::Tab(1),
             "tab:system" => Binding::Tab(2),
             "tab:music" => Binding::Tab(3),
-            "tab:webview" => Binding::Tab(4),
+            "tab:deck" | "tab:webview" => Binding::Tab(4), // the web tab became the button screen
+            "obs:record" => Binding::Obs(ObsCmd::ToggleRecord),
+            "obs:pause" => Binding::Obs(ObsCmd::TogglePause),
+            "obs:stream" => Binding::Obs(ObsCmd::ToggleStream),
+            "obs:replay" => Binding::Obs(ObsCmd::SaveReplay),
             _ => match l.split_once(':') {
                 Some(("shortcut", n)) => Binding::Shortcut(n.parse().context("shortcut:<index>")?),
+                // names keep their upper and lower case
+                Some(("open", _)) => Binding::Open(s.trim()[5..].trim().to_string()),
+                Some(("mute", exe)) if !exe.is_empty() => Binding::MuteApp(exe.to_string()),
+                Some(("obs", r)) if r.starts_with("scene:") => Binding::Obs(ObsCmd::Scene(s.trim()[10..].to_string())),
                 _ => bail!("unknown binding '{s}'"),
             },
         })
@@ -132,6 +147,41 @@ impl Default for Shortcut {
     }
 }
 
+/// One button on the device's button screen.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DeckButton {
+    pub label: String,
+    /// See `icon_code`
+    pub icon: String,
+    /// cyan | orange | red | green | purple | blue | pink | white
+    pub color: String,
+    /// Same actions as keys: "obs:record", "obs:scene:NAME", "mute:APP.exe", "open:URL", "media:next"...
+    pub action: String,
+}
+
+impl Default for DeckButton {
+    fn default() -> Self {
+        Self { label: "Button".into(), icon: "generic".into(), color: "cyan".into(), action: "none".into() }
+    }
+}
+
+/// OBS connection. Everything empty = read it from OBS's own settings on this PC.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ObsConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub password: String,
+}
+
+impl Default for ObsConfig {
+    fn default() -> Self {
+        Self { enabled: true, host: String::new(), port: 0, password: String::new() }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -144,6 +194,8 @@ pub struct Config {
     /// Show the screen saver after `sleep_minutes` without touch, knob or key.
     pub sleep_enabled: bool,
     pub sleep_minutes: u16,
+    pub obs: ObsConfig,
+    pub deck: Vec<DeckButton>,
     pub profiles: Vec<Profile>,
     pub shortcuts: Vec<Shortcut>,
 }
@@ -171,6 +223,23 @@ impl Default for Config {
             reverse_knobs: false,
             sleep_enabled: true,
             sleep_minutes: 2,
+            obs: ObsConfig::default(),
+            deck: [
+                ("Record", "record_dot", "red", "obs:record"),
+                ("Pause rec", "pause", "orange", "obs:pause"),
+                ("Save clip", "clip", "cyan", "obs:replay"),
+                ("Go live", "stream", "purple", "obs:stream"),
+                ("Mute mic", "mute", "orange", "mic_toggle"),
+                ("Mute Discord", "chat", "blue", "mute:Discord.exe"),
+                ("Play / pause", "play", "green", "media:toggle"),
+                ("Next song", "next", "green", "media:next"),
+                ("Discord", "chat", "blue", "open:discord://"),
+                ("Steam", "game", "white", "open:steam://open/main"),
+                ("Spotify", "music", "green", "open:spotify:"),
+                ("Home", "home", "cyan", "tab:home"),
+            ]
+            .map(|(label, icon, color, action)| DeckButton { label: label.into(), icon: icon.into(), color: color.into(), action: action.into() })
+            .to_vec(),
             profiles: vec![Profile::default(), cs2, siege],
             shortcuts: vec![
                 sc("Discord", "chat", "discord://", true),
@@ -230,6 +299,12 @@ impl Config {
                 Binding::parse(b).with_context(|| format!("profile '{}'", p.name))?;
             }
         }
+        if self.deck.len() > deskcc_proto::MAX_DECK {
+            bail!("the button screen holds {} buttons", deskcc_proto::MAX_DECK);
+        }
+        for b in &self.deck {
+            Binding::parse(&b.action).with_context(|| format!("button '{}'", b.label))?;
+        }
         Ok(())
     }
 
@@ -259,8 +334,28 @@ pub fn icon_code(name: &str) -> u8 {
         "game" => 5,
         "globe" => 6,
         "music" => 7,
+        "record_dot" => 8,
+        "pause" => 9,
+        "stream" => 10,
+        "scene" => 11,
+        "volume" => 12,
+        "mute" => 13,
+        "play" => 14,
+        "next" => 15,
+        "prev" => 16,
+        "folder" => 17,
+        "home" => 18,
+        "settings" => 19,
+        "bell" => 20,
+        "bolt" => 21,
+        "save" => 22,
+        "power" => 23,
         _ => 0,
     }
+}
+
+pub fn color_code(name: &str) -> u8 {
+    ["cyan", "orange", "red", "green", "purple", "blue", "pink", "white"].iter().position(|c| name.eq_ignore_ascii_case(c)).unwrap_or(0) as u8
 }
 
 #[cfg(test)]
@@ -291,6 +386,11 @@ mod tests {
         assert!(Binding::parse("tab:nope").is_err());
         assert_eq!(Target::parse("APP:Discord.exe").unwrap(), Target::App("Discord.exe".into()));
         assert_eq!(Binding::parse("shortcut:3").unwrap(), Binding::Shortcut(3));
+        assert_eq!(Binding::parse("obs:record").unwrap(), Binding::Obs(ObsCmd::ToggleRecord));
+        assert_eq!(Binding::parse("obs:scene:Face Cam: Big").unwrap(), Binding::Obs(ObsCmd::Scene("Face Cam: Big".into())));
+        assert_eq!(Binding::parse("open:C:\\Games\\A.exe").unwrap(), Binding::Open("C:\\Games\\A.exe".into()));
+        assert_eq!(Binding::parse("mute:Discord.exe").unwrap(), Binding::MuteApp("discord.exe".into()));
+        assert!(Binding::parse("obs:nope").is_err());
     }
 
     #[test]

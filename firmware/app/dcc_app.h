@@ -27,6 +27,7 @@ void dcc_app_activity(void);                          /* any touch */
 
 void dcc_app_tick(void); /* call every 5-20 ms from the LVGL thread */
 
+void dcc_app_deck_press(uint8_t id); /* same as touching that button on the button screen */
 void dcc_app_set_idle_ms(uint32_t ms); /* ambient-mode delay; default 120000 */
 bool dcc_app_connected(void);
 

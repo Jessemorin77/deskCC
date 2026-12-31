@@ -20,7 +20,7 @@ frame = COBS(raw) 0x00
 
 | Name | Values |
 | --- | --- |
-| Tab | 0 Home · 1 Volumes · 2 System · 3 Music · 4 WebView |
+| Tab | 0 Home · 1 Volumes · 2 System · 3 Music · 4 Deck (button screen) |
 | Input source | 0 left knob · 1 right knob · 2 key 1 · 3 key 2 · 4 key 3 |
 | Input kind | 0 rotate (`delta` = detents, signed) · 1 press · 2 release · 3 long-press |
 | Session flags | 1 muted · 2 master output · 4 microphone · 8 producing audio |
@@ -51,6 +51,9 @@ frame = COBS(raw) 0x00
 | 0x0D | Ping | nonce:u32 |
 | 0x0E | Knobs | step:i8 (signed volume % per detent), left:u16, right:u16 (session ids, 0 = none). Lets the device show a turn immediately; older firmware ignores it |
 | 0x0F | Sleep | after_s:u16 (idle seconds before the screen saver, 0 = never) |
+| 0x10 | Deck | count:u8 (max 12), then count × (id:u8, flags:u8, icon:u8, color:u8, label:str). Flags: 1 lit · 2 can't act now. Icons and colors: `icon_code` / `color_code` in host/core/src/config.rs |
+| 0x11 | Obs | flags:u8 (1 connected · 2 recording · 4 paused · 8 streaming), record_s:u32 |
+| 0x12 | Notice | text:str, shown for a few seconds |
 
 ## Device → host
 
@@ -58,7 +61,7 @@ frame = COBS(raw) 0x00
 | --- | --- | --- |
 | 0x81 | DeviceHello | proto:u8, fw:str, hw:str |
 | 0x82 | Input | source:u8, kind:u8, delta:i8 |
-| 0x83 | Action | kind:u8 + args: 1 SetVolume(session:u16, volume:u8) · 2 ToggleMute(session:u16) · 3 Media(cmd:u8) · 4 Shortcut(id:u8) · 5 MicToggle |
+| 0x83 | Action | kind:u8 + args: 1 SetVolume(session:u16, volume:u8) · 2 ToggleMute(session:u16) · 3 Media(cmd:u8) · 4 Shortcut(id:u8) · 5 MicToggle · 6 Deck(id:u8) |
 | 0x84 | Tab | tab:u8 |
 | 0x85 | ArtRequest | art_id:u32, slot:u8 |
 | 0x86 | Log | text:str |

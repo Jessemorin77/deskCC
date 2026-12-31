@@ -29,6 +29,19 @@ pub mod sflag {
     pub const MIC: u8 = 4;
     pub const ACTIVE: u8 = 8;
 }
+pub mod dflag {
+    /// Lit: recording, muted, the live scene...
+    pub const ON: u8 = 1;
+    /// Can't do anything right now (OBS closed, app not running)
+    pub const DIM: u8 = 2;
+}
+pub mod oflag {
+    pub const CONNECTED: u8 = 1;
+    pub const RECORDING: u8 = 2;
+    pub const PAUSED: u8 = 4;
+    pub const STREAMING: u8 = 8;
+}
+pub const MAX_DECK: usize = 12;
 pub mod knob {
     pub const NONE: u8 = 0;
     pub const LEFT: u8 = 1;
@@ -97,6 +110,16 @@ pub struct Shortcut {
     pub label: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DeckButton {
+    pub id: u8,
+    /// `dflag` bits
+    pub flags: u8,
+    pub icon: u8,
+    pub color: u8,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostMsg {
     Hello { proto: u8, host: String },
@@ -117,6 +140,12 @@ pub enum HostMsg {
     Knobs { step: i8, left: u16, right: u16 },
     /// Seconds without touch, knob or key before the screen saver shows; 0 = never.
     Sleep { after_s: u16 },
+    /// The button screen. Sent again whenever a button lights up or changes.
+    Deck(Vec<DeckButton>),
+    /// OBS: `flags` from `oflag`, and how long it has been recording.
+    Obs { flags: u8, record_s: u32 },
+    /// A short message shown for a few seconds.
+    Notice { text: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +155,8 @@ pub enum Action {
     Media { cmd: u8 },
     Shortcut { id: u8 },
     MicToggle,
+    /// A press on the button screen
+    Deck { id: u8 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,6 +251,9 @@ impl HostMsg {
             HostMsg::Ping { .. } => 0x0D,
             HostMsg::Knobs { .. } => 0x0E,
             HostMsg::Sleep { .. } => 0x0F,
+            HostMsg::Deck(_) => 0x10,
+            HostMsg::Obs { .. } => 0x11,
+            HostMsg::Notice { .. } => 0x12,
         }
     }
 
@@ -265,6 +299,15 @@ impl HostMsg {
             HostMsg::Ping { nonce } => { w.u32(*nonce); }
             HostMsg::Knobs { step, left, right } => { w.i8(*step).u16(*left).u16(*right); }
             HostMsg::Sleep { after_s } => { w.u16(*after_s); }
+            HostMsg::Deck(list) => {
+                let n = list.len().min(MAX_DECK);
+                w.u8(n as u8);
+                for b in &list[..n] {
+                    w.u8(b.id).u8(b.flags).u8(b.icon).u8(b.color).str(&b.label);
+                }
+            }
+            HostMsg::Obs { flags, record_s } => { w.u8(*flags).u32(*record_s); }
+            HostMsg::Notice { text } => { w.str(text); }
         }
         w.0
     }
@@ -309,6 +352,16 @@ impl HostMsg {
             0x0D => HostMsg::Ping { nonce: r.u32()? },
             0x0E => HostMsg::Knobs { step: r.i8()?, left: r.u16()?, right: r.u16()? },
             0x0F => HostMsg::Sleep { after_s: r.u16()? },
+            0x10 => {
+                let n = r.u8()?;
+                let mut v = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    v.push(DeckButton { id: r.u8()?, flags: r.u8()?, icon: r.u8()?, color: r.u8()?, label: r.str()? });
+                }
+                HostMsg::Deck(v)
+            }
+            0x11 => HostMsg::Obs { flags: r.u8()?, record_s: r.u32()? },
+            0x12 => HostMsg::Notice { text: r.str()? },
             other => return Err(DecodeError::UnknownType(other)),
         })
     }
@@ -340,6 +393,7 @@ impl DevMsg {
                 Action::Media { cmd } => { w.u8(3).u8(*cmd); }
                 Action::Shortcut { id } => { w.u8(4).u8(*id); }
                 Action::MicToggle => { w.u8(5); }
+                Action::Deck { id } => { w.u8(6).u8(*id); }
             },
             DevMsg::Tab { tab } => { w.u8(*tab); }
             DevMsg::ArtRequest { art_id, slot } => { w.u32(*art_id).u8(*slot); }
@@ -360,6 +414,7 @@ impl DevMsg {
                 3 => Action::Media { cmd: r.u8()? },
                 4 => Action::Shortcut { id: r.u8()? },
                 5 => Action::MicToggle,
+                6 => Action::Deck { id: r.u8()? },
                 _ => return Err(DecodeError::BadValue),
             }),
             0x84 => DevMsg::Tab { tab: r.u8()? },

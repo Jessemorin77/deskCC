@@ -16,12 +16,15 @@ use log::{debug, info, warn};
 
 use crate::art;
 use crate::backend::*;
-use crate::config::{icon_code, Binding, Config, Target};
+use crate::config::{color_code, icon_code, Binding, Config, Target};
+use crate::obs::{Obs, ObsCmd, ObsState};
 use crate::transport::{self, Link};
 
 const STATS_EVERY: Duration = Duration::from_millis(500);
 const SESSIONS_EVERY: Duration = Duration::from_millis(150);
 const MEDIA_EVERY: Duration = Duration::from_millis(250);
+/// Input source of a press on the button screen (not a physical control).
+const FROM_DECK: u8 = u8::MAX;
 /// Album art goes out a few chunks per loop pass so it never holds up volume/media/stats updates.
 const ART_CHUNKS_PER_PASS: usize = 2;
 const NP_RESYNC: Duration = Duration::from_secs(5);
@@ -43,6 +46,7 @@ pub struct Status {
     pub foreground: String,
     pub mic_muted: bool,
     pub last_error: Option<String>,
+    pub obs: ObsState,
 }
 
 pub enum Control {
@@ -90,12 +94,17 @@ enum Event {
 
 fn run(mut cfg: Config, mut platform: Platform, control: Receiver<Control>, status: Arc<Mutex<Status>>) {
     let mut sleep_ms = 250;
+    let obs = Obs::spawn(cfg.obs.clone());
     loop {
+        status.lock().unwrap().obs = obs.state();
         // drain control
         loop {
             match control.try_recv() {
                 Ok(Control::Stop) => return,
-                Ok(Control::Reload(c)) => cfg = c,
+                Ok(Control::Reload(c)) => {
+                    obs.configure(c.obs.clone());
+                    cfg = c;
+                }
                 Err(_) => break,
             }
         }
@@ -103,7 +112,7 @@ fn run(mut cfg: Config, mut platform: Platform, control: Receiver<Control>, stat
             Ok(link) => {
                 sleep_ms = 250;
                 info!("connected: {}", link.description);
-                let mut s = Session::new(link, &mut platform, &cfg, status.clone());
+                let mut s = Session::new(link, &mut platform, &obs, status.clone());
                 let stop = s.run(&control, &mut cfg);
                 s.link.close();
                 {
@@ -124,7 +133,10 @@ fn run(mut cfg: Config, mut platform: Platform, control: Receiver<Control>, stat
                 while Instant::now() < deadline {
                     match control.recv_timeout(Duration::from_millis(100)) {
                         Ok(Control::Stop) => return,
-                        Ok(Control::Reload(c)) => cfg = c,
+                        Ok(Control::Reload(c)) => {
+                            obs.configure(c.obs.clone());
+                            cfg = c;
+                        }
                         Err(_) => {}
                     }
                 }
@@ -212,6 +224,7 @@ impl NpFilter {
 struct Session<'a> {
     link: Link,
     platform: &'a mut Platform,
+    obs: &'a Obs,
     status: Arc<Mutex<Status>>,
     events: Receiver<Event>,
     seq: u8,
@@ -225,6 +238,8 @@ struct Session<'a> {
     right_key: Option<String>,
     np: NpFilter,
     knobs_sent: Option<(i8, u16, u16)>,
+    deck_sent: Vec<p::DeckButton>,
+    obs_sent: Option<(ObsState, Instant)>,
     last_turn: Option<Instant>,
     art_key: String,
     device_tab: u8,
@@ -237,7 +252,7 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn new(mut link: Link, platform: &'a mut Platform, cfg: &Config, status: Arc<Mutex<Status>>) -> Self {
+    fn new(mut link: Link, platform: &'a mut Platform, obs: &'a Obs, status: Arc<Mutex<Status>>) -> Self {
         let (tx, rx) = mpsc::channel();
         let reader = std::mem::replace(&mut link.reader, Box::new(std::io::empty()));
         spawn_reader(reader, tx);
@@ -247,10 +262,10 @@ impl<'a> Session<'a> {
             st.last_error = None;
         }
         let now = Instant::now();
-        let _ = cfg;
         Self {
             link,
             platform,
+            obs,
             status,
             events: rx,
             seq: 0,
@@ -264,6 +279,8 @@ impl<'a> Session<'a> {
             right_key: None,
             np: NpFilter::default(),
             knobs_sent: None,
+            deck_sent: vec![],
+            obs_sent: None,
             last_turn: None,
             art_key: String::new(),
             device_tab: 0,
@@ -299,6 +316,9 @@ impl<'a> Session<'a> {
             match control.try_recv() {
                 Ok(Control::Stop) => return true,
                 Ok(Control::Reload(c)) => {
+                    if c.obs != cfg.obs {
+                        self.obs.configure(c.obs.clone());
+                    }
                     *cfg = c;
                     self.profile.clear(); // force resend
                     let _ = self.send_shortcuts(cfg);
@@ -351,6 +371,7 @@ impl<'a> Session<'a> {
                     t_focus = now;
                     self.update_focus(cfg)?;
                 }
+                self.sync_deck(cfg, false)?;
                 for _ in 0..ART_CHUNKS_PER_PASS {
                     match self.art_queue.pop_front() {
                         Some(m) => self.send(&m)?,
@@ -412,6 +433,7 @@ impl<'a> Session<'a> {
         self.send(&p::HostMsg::Sleep { after_s: cfg.sleep_after_s() })?;
         self.sync_sessions(cfg, true)?;
         self.send_mic()?;
+        self.sync_deck(cfg, true)?;
         debug!("handshake: shortcuts+sessions+mic {:?}", t.elapsed());
         let t = Instant::now();
         self.send_stats()?;
@@ -466,6 +488,68 @@ impl<'a> Session<'a> {
         let muted = self.sessions.iter().find(|s| s.kind == SessionKind::Mic).map_or(false, |s| s.muted);
         self.status.lock().unwrap().mic_muted = muted;
         self.send(&p::HostMsg::Mic { muted })
+    }
+
+    /// Keep the button screen and the recording light in step with OBS, mutes and settings.
+    fn sync_deck(&mut self, cfg: &Config, force: bool) -> Result<()> {
+        let o = self.obs.state();
+        let now = Instant::now();
+        let stale = self.obs_sent.as_ref().map_or(true, |(s, at)| {
+            let flags = |s: &ObsState| (s.connected, s.recording, s.paused, s.streaming);
+            // the device counts the seconds itself; correct it when it would be off
+            let run = if s.recording && !s.paused { now.duration_since(*at).as_secs() as u32 } else { 0 };
+            flags(s) != flags(&o) || (s.record_s + run).abs_diff(o.record_s) > 1
+        });
+        if force || stale {
+            let flags = [
+                (o.connected, p::oflag::CONNECTED),
+                (o.recording, p::oflag::RECORDING),
+                (o.paused, p::oflag::PAUSED),
+                (o.streaming, p::oflag::STREAMING),
+            ];
+            let flags = flags.iter().filter(|(on, _)| *on).fold(0, |f, (_, bit)| f | bit);
+            self.send(&p::HostMsg::Obs { flags, record_s: o.record_s })?;
+            self.obs_sent = Some((o.clone(), now));
+        }
+        let deck: Vec<p::DeckButton> = cfg
+            .deck
+            .iter()
+            .take(p::MAX_DECK)
+            .enumerate()
+            .map(|(i, b)| p::DeckButton { id: i as u8, flags: self.deck_flags(&b.action, &o), icon: icon_code(&b.icon), color: color_code(&b.color), label: b.label.clone() })
+            .collect();
+        if force || deck != self.deck_sent {
+            self.send(&p::HostMsg::Deck(deck.clone()))?;
+            self.deck_sent = deck;
+        }
+        while let Some(text) = self.obs.notice() {
+            self.send(&p::HostMsg::Notice { text })?;
+        }
+        let mut st = self.status.lock().unwrap();
+        if st.obs != o {
+            st.obs = o;
+        }
+        Ok(())
+    }
+
+    fn deck_flags(&self, action: &str, o: &ObsState) -> u8 {
+        let muted = |k: &str| self.session(k).map(|s| s.muted);
+        let (on, usable) = match Binding::parse(action) {
+            Ok(Binding::Obs(c)) => match c {
+                ObsCmd::ToggleRecord => (o.recording, o.connected),
+                ObsCmd::TogglePause => (o.paused, o.recording),
+                ObsCmd::ToggleStream => (o.streaming, o.connected),
+                ObsCmd::SaveReplay => (o.replay, o.connected),
+                ObsCmd::Scene(n) => (o.scene == n, o.connected),
+            },
+            Ok(Binding::MicToggle) => (muted("mic") == Some(true), muted("mic").is_some()),
+            Ok(Binding::MuteApp(exe)) => {
+                let m = muted(&format!("app:{}", exe.to_ascii_lowercase()));
+                (m == Some(true), m.is_some())
+            }
+            _ => (false, true),
+        };
+        (if on { p::dflag::ON } else { 0 }) | (if usable { 0 } else { p::dflag::DIM })
     }
 
     fn id_for(&mut self, key: &str) -> u16 {
@@ -718,7 +802,7 @@ impl<'a> Session<'a> {
                 }
                 p::Action::ToggleMute { session } => {
                     if let Some(k) = self.key_for_id(session) {
-                        self.toggle_mute(&k, cfg, false)?;
+                        self.toggle_mute(&k, cfg, false, true)?;
                     }
                 }
                 p::Action::Media { cmd } => self.media(match cmd {
@@ -727,7 +811,12 @@ impl<'a> Session<'a> {
                     _ => MediaCmd::Toggle,
                 })?,
                 p::Action::Shortcut { id } => self.shortcut(id as usize, cfg),
-                p::Action::MicToggle => self.toggle_mute("mic", cfg, true)?,
+                p::Action::MicToggle => self.toggle_mute("mic", cfg, true, true)?,
+                p::Action::Deck { id } => {
+                    if let Some(b) = cfg.deck.get(id as usize) {
+                        self.binding(&Binding::parse(&b.action)?, FROM_DECK, cfg)?;
+                    }
+                }
             },
         }
         Ok(())
@@ -741,7 +830,6 @@ impl<'a> Session<'a> {
         }
         match kind {
             p::kind::ROTATE => {
-                // (v1.1: on the WebView tab the right knob will scroll the page instead)
                 let key = if source == p::source::KNOB_L { self.left_key.clone() } else { self.right_key.clone() };
                 let target_str = if source == p::source::KNOB_L { &prof.left_knob } else { &prof.right_knob };
                 match key {
@@ -785,6 +873,7 @@ impl<'a> Session<'a> {
     }
 
     fn binding(&mut self, b: &Binding, source: u8, cfg: &Config) -> Result<()> {
+        let hud = source != FROM_DECK; // the button itself lights up; don't cover the button screen
         match b {
             Binding::None => {}
             Binding::Tab(t) => {
@@ -792,17 +881,28 @@ impl<'a> Session<'a> {
                 self.send(&p::HostMsg::SetTab { tab: *t })?;
             }
             Binding::TabCycle => {
-                let t = (self.device_tab + 1) % 4; // Home, Volumes, System, Music (WebView in v1.1)
+                let t = (self.device_tab + 1) % 5; // Home, Volumes, System, Music, Deck
                 self.device_tab = t;
                 self.send(&p::HostMsg::SetTab { tab: t })?;
             }
-            Binding::MicToggle => self.toggle_mute("mic", cfg, true)?,
+            Binding::MicToggle => self.toggle_mute("mic", cfg, true, hud)?,
             Binding::Media(c) => self.media(*c)?,
             Binding::Shortcut(i) => self.shortcut(*i as usize, cfg),
+            Binding::Obs(c) => self.obs.send(c.clone()),
+            Binding::MuteApp(exe) => {
+                let key = format!("app:{}", exe.to_ascii_lowercase());
+                if self.session(&key).is_some() {
+                    self.toggle_mute(&key, cfg, false, hud)?;
+                } else {
+                    self.send(&p::HostMsg::Notice { text: format!("{} isn't running", pretty_exe(exe)) })?;
+                }
+            }
+            Binding::Open(what) => open_target(what),
+            Binding::MuteTarget if source > p::source::KNOB_R => {}
             Binding::MuteTarget => {
                 let key = if source == p::source::KNOB_L { self.left_key.clone() } else { self.right_key.clone() };
                 if let Some(k) = key {
-                    self.toggle_mute(&k, cfg, false)?;
+                    self.toggle_mute(&k, cfg, false, hud)?;
                 }
             }
         }
@@ -824,14 +924,14 @@ impl<'a> Session<'a> {
         self.hud(key)
     }
 
-    fn toggle_mute(&mut self, key: &str, cfg: &Config, is_mic: bool) -> Result<()> {
+    fn toggle_mute(&mut self, key: &str, cfg: &Config, is_mic: bool, hud: bool) -> Result<()> {
         let Some(s) = self.session(key).cloned() else { return Ok(()) };
         self.platform.audio.set_mute(key, !s.muted)?;
         self.sync_sessions(cfg, false)?;
         if is_mic || s.kind == SessionKind::Mic {
             self.send_mic()?;
         }
-        self.hud(key)
+        if hud { self.hud(key) } else { Ok(()) }
     }
 
     fn hud(&mut self, key: &str) -> Result<()> {
@@ -861,13 +961,17 @@ impl<'a> Session<'a> {
 
     fn shortcut(&mut self, idx: usize, cfg: &Config) {
         let Some(s) = cfg.shortcuts.get(idx) else { return };
-        if s.open.is_empty() {
-            return;
-        }
-        info!("shortcut '{}' -> {}", s.label, s.open);
-        if let Err(e) = open::that_detached(&s.open) {
-            warn!("shortcut '{}': {e}", s.label);
-        }
+        open_target(&s.open);
+    }
+}
+
+fn open_target(what: &str) {
+    if what.is_empty() {
+        return;
+    }
+    info!("open {what}");
+    if let Err(e) = open::that_detached(what) {
+        warn!("open {what}: {e}");
     }
 }
 

@@ -70,6 +70,13 @@ uint32_t dcc_model_now(uint32_t now_ms)
     return g_model.time_unix + (now_ms - g_model.time_rx_ms) / 1000;
 }
 
+uint32_t dcc_model_rec_s(uint32_t now_ms)
+{
+    int32_t since = (int32_t)(now_ms - g_model.obs_rx_ms);
+    bool running = (g_model.obs_flags & DCC_OF_RECORDING) && !(g_model.obs_flags & DCC_OF_PAUSED);
+    return g_model.obs_rec_s + (running && since > 0 ? (uint32_t)since / 1000 : 0);
+}
+
 uint32_t dcc_model_np_pos(uint32_t now_ms)
 {
     uint32_t pos = g_model.np.pos_s;

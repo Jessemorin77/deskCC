@@ -47,6 +47,12 @@ mod tests {
             HostMsg::Ping { nonce: 42 },
             HostMsg::Knobs { step: -2, left: 7, right: 300 },
             HostMsg::Sleep { after_s: 600 },
+            HostMsg::Deck(vec![
+                DeckButton { id: 0, flags: dflag::ON, icon: 8, color: 2, label: "Record".into() },
+                DeckButton { id: 1, flags: dflag::DIM, icon: 9, color: 0, label: "Pause".into() },
+            ]),
+            HostMsg::Obs { flags: oflag::CONNECTED | oflag::RECORDING, record_s: 3725 },
+            HostMsg::Notice { text: "Recording saved".into() },
         ]
     }
 
@@ -63,6 +69,7 @@ mod tests {
             DevMsg::ArtRequest { art_id: 5, slot: 0 },
             DevMsg::Log { text: "boot ok".into() },
             DevMsg::Pong { nonce: 42 },
+            DevMsg::Action(Action::Deck { id: 11 }),
         ]
     }
 

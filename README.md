@@ -18,7 +18,7 @@ host/headless           Rust: console host (no UI), for testing
 host/app                Tauri v2 tray app + React settings window
 firmware/proto          C: protocol codec for the device         (tested against Rust vectors)
 firmware/app            C: device logic (model, inputs, timeouts, no-app mode)
-firmware/ui             C: LVGL 9 UI (Home, Volumes, System, Music, WebView, HUD, ambient)
+firmware/ui             C: LVGL 9 UI (Home, Volumes, System, Music, Deck, HUD, ambient)
 firmware/sim            desktop simulator (SDL2) + scripted screenshot run
 ```
 
@@ -93,7 +93,7 @@ cargo run -p deskcc-headless -- --link tcp:127.0.0.1:7878 --mock
 
 ## What's deliberately not here yet
 
-- **WebView tab:** v1.1. The tab shows a placeholder.
+- **OBS:** needs OBS 28 or newer with Tools > WebSocket Server Settings > Enable WebSocket server.
 - **ESP32-P4 port:** the UI and app code are portable. Still to write when the board arrives:
   display driver, TinyUSB CDC + HID, encoders (PCNT), LED rings (RMT). See `firmware/README.md`.
 - **GPU stats:** shown as "no data" until an NVIDIA/AMD backend is added.

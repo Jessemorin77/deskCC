@@ -16,7 +16,8 @@ static int failures;
 static uint32_t clock_ms = 1000;
 static uint32_t now_ms(void) { return clock_ms; }
 static long px_drawn;
-static int sent_inputs;
+static uint8_t last_sent[64];
+static size_t last_sent_n;
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
@@ -24,7 +25,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     px_drawn += lv_area_get_size(a);
     lv_display_flush_ready(d);
 }
-static void on_send(const uint8_t *b, size_t n) { (void)b; (void)n; sent_inputs++; }
+static void on_send(const uint8_t *b, size_t n) { last_sent_n = n < sizeof last_sent ? n : sizeof last_sent; memcpy(last_sent, b, last_sent_n); }
 
 /* ---- fake PC ---- */
 static uint8_t body[1024];
@@ -53,6 +54,15 @@ static void pc_song(unsigned pos, unsigned dur)
     pc(DCC_H_NOW_PLAYING);
 }
 static void pc_hud(unsigned vol) { b16(7); b8(vol); b8(0); bstr("Discord"); pc(DCC_H_HUD); }
+
+static void pc_deck(unsigned rec_flags)
+{
+    b8(2);
+    b8(0); b8(rec_flags); b8(8); b8(2); bstr("Record");
+    b8(5); b8(0); b8(4); b8(5); bstr("Mute Discord");
+    pc(DCC_H_DECK);
+}
+static void pc_obs(unsigned flags, unsigned s) { b8(flags); b32(s); pc(DCC_H_OBS); }
 
 static void run(uint32_t ms) /* the firmware's main loop, 5 ms per pass */
 {
@@ -87,6 +97,15 @@ static lv_obj_t *find_big(lv_obj_t *o) /* the HUD's number is the only label in 
     return NULL;
 }
 static int hud_number(void) { lv_obj_t *l = find_big(lv_screen_active()); return shown(l) ? atoi(lv_label_get_text(l)) : -1; }
+static lv_obj_t *label_with(lv_obj_t *o, const char *t)
+{
+    if (lv_obj_check_type(o, &lv_label_class) && shown(o) && !strcmp(lv_label_get_text(o), t)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *f = label_with(lv_obj_get_child(o, (int32_t)i), t);
+        if (f) return f;
+    }
+    return NULL;
+}
 static int max_bar_pct(lv_obj_t *o) /* fullest visible song bar */
 {
     int best = 0;
@@ -192,6 +211,41 @@ int main(void)
     run(1500); CHECK(dcc_ui_is_ambient());
     b16(0); pc(DCC_H_SLEEP); CHECK(!dcc_ui_is_ambient()); /* switched off while asleep */
     run(300000); CHECK(!dcc_ui_is_ambient());
+
+    /* button screen and recording light */
+    dcc_ui_set_tab(DCC_TAB_DECK);
+    pc_deck(DCC_DF_DIM);
+    run(50);
+    CHECK(on_screen("Record") && on_screen("Mute Discord"));
+    lv_obj_send_event(lv_obj_get_parent(label_with(lv_screen_active(), "Mute Discord")), LV_EVENT_CLICKED, NULL);
+    CHECK(last_sent_n > 5 && last_sent[1] == DCC_D_ACTION);
+    static uint8_t want[64];
+    size_t wn = 0;
+    for (int seq = 0; seq < 256 && !wn; seq++) { /* the press names button 5; the sequence number is unknown here */
+        size_t n = dcc_enc_deck((uint8_t)seq, 5, want, sizeof want);
+        if (n == last_sent_n && !memcmp(want, last_sent, n)) wn = n;
+    }
+    CHECK(wn);
+    pc_deck(DCC_DF_ON); pc_obs(DCC_OF_CONNECTED | DCC_OF_RECORDING, 58);
+    run(300);
+    CHECK(on_screen("REC 0:58") && on_screen("0:58") && !on_screen("Record"));
+    run(3000);
+    CHECK(on_screen("REC 1:01"));
+    pc_obs(DCC_OF_CONNECTED | DCC_OF_RECORDING | DCC_OF_PAUSED, 61);
+    run(5000);
+    CHECK(on_screen("PAUSED 1:01"));
+    dcc_ui_set_ambient(true);
+    pc_obs(DCC_OF_CONNECTED | DCC_OF_RECORDING, 3725);
+    run(300);
+    CHECK(on_screen("REC 1:02:05"));
+    pc_deck(0); pc_obs(DCC_OF_CONNECTED, 0); /* stopped while asleep */
+    dcc_ui_set_ambient(false);
+    run(300);
+    CHECK(on_screen("Record") && !on_screen("REC 1:02:05"));
+    bstr("Recording saved"); pc(DCC_H_NOTICE);
+    CHECK(on_screen("Recording saved"));
+    run(4000);
+    CHECK(!on_screen("Recording saved"));
 
     printf(failures ? "UI tests: %d FAILED\n" : "UI tests: all passed\n", failures);
     return failures != 0;

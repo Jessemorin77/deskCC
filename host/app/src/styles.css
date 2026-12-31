@@ -53,3 +53,14 @@ footer .path { flex: 1; color: var(--muted); font-size: 12px; overflow: hidden; 
 .msg.ok { color: var(--accent); }
 .msg.err { color: var(--red); }
 @media (max-width: 620px) { .grid2 { grid-template-columns: 1fr; } }
+.deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.deckbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 82px; background: var(--surface); border-radius: 12px; }
+.deckbtn.on { border-color: var(--accent); }
+.deckbtn.add { color: var(--muted); border-style: dashed; }
+.deckbtn .ic { font-size: 22px; line-height: 1; }
+.deckbtn .lb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.deckrow { margin-top: 12px; }
+.swatches { display: flex; gap: 6px; align-items: center; min-height: 36px; }
+.sw { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+.sw.on { outline: 2px solid var(--text); outline-offset: 2px; }
+button.danger.flat { margin-top: 0; }

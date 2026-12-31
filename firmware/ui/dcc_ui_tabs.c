@@ -1,4 +1,4 @@
-/* DeskCC UI tabs: Home, Volumes, System, Music, WebView. */
+/* DeskCC UI tabs: Home, Volumes, System, Music. (The button screen is in dcc_ui_deck.c.) */
 #include "dcc_ui_priv.h"
 
 #include <stdio.h>
@@ -39,7 +39,7 @@ static void media_cb(lv_event_t *e)
     if (dcc_ui_cbs && dcc_ui_cbs->media) dcc_ui_cbs->media(cmd);
 }
 
-static const char *shortcut_symbol(uint8_t icon)
+const char *ui_shortcut_symbol(uint8_t icon)
 {
     switch (icon) {
     case 1: return LV_SYMBOL_VIDEO;
@@ -433,7 +433,7 @@ void tab_home_refresh_shortcuts(void)
         lv_obj_set_style_bg_opa(ic, LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(ic, lv_color_hex(0x1F4252), 0);
         lv_obj_set_style_border_width(ic, 1, 0);
-        lv_obj_t *sym = ui_label(ic, &lv_font_montserrat_20, C_ACCENT, shortcut_symbol(s->icon));
+        lv_obj_t *sym = ui_label(ic, &lv_font_montserrat_20, C_ACCENT, ui_shortcut_symbol(s->icon));
         lv_obj_center(sym);
         lv_obj_t *t = ui_label(b, &lv_font_montserrat_12, C_TEXT, s->label.s);
         lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
@@ -775,18 +775,4 @@ void tab_music_refresh_art(void)
     } else {
         lv_obj_add_flag(mus.art_img, LV_OBJ_FLAG_HIDDEN);
     }
-}
-
-/* ================================= WEBVIEW ================================= */
-
-void tab_webview_build(lv_obj_t *parent)
-{
-    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(parent, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(parent, 10, 0);
-    ui_label(parent, &lv_font_montserrat_48, C_ACCENT, LV_SYMBOL_EYE_OPEN);
-    ui_label(parent, &lv_font_montserrat_20, C_TEXT, "WebView arrives in v1.1");
-    lv_obj_t *t = ui_label(parent, &lv_font_montserrat_14, C_MUTED,
-                           "Live pages like R6 Tracker and CS2 Leetify, streamed\nfrom your PC. Ships as a free update.");
-    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
 }

@@ -54,6 +54,12 @@ static void on_host_frame(uint8_t type, uint8_t seq, const uint8_t *body, uint16
     case 12: CHECK(msg.u.ping.nonce == 42); break;
     case 13: CHECK(msg.u.knobs.step == -2 && msg.u.knobs.left == 7 && msg.u.knobs.right == 300); break;
     case 14: CHECK(msg.u.sleep.after_s == 600); break;
+    case 15:
+        CHECK(msg.u.deck.count == 2 && msg.u.deck.items[0].flags == DCC_DF_ON && msg.u.deck.items[0].color == 2);
+        CHECK(msg.u.deck.items[1].icon == 9 && strcmp(msg.u.deck.items[1].label.s, "Pause") == 0);
+        break;
+    case 16: CHECK(msg.u.obs.flags == (DCC_OF_CONNECTED | DCC_OF_RECORDING) && msg.u.obs.record_s == 3725); break;
+    case 17: CHECK(strcmp(msg.u.notice.text.s, "Recording saved") == 0); break;
     }
     n_frames++;
 }
@@ -72,7 +78,7 @@ int main(int argc, char **argv)
     uint8_t *host = slurp(path, &len);
     dcc_decoder_init(&dec, on_host_frame, NULL);
     for (size_t i = 0; i < len; i++) dcc_decoder_push(&dec, host + i, 1);
-    CHECK(n_frames == 15);
+    CHECK(n_frames == 18);
     CHECK(dec.errors == 0);
 
     /* device stream: our encoders must produce byte-identical output */
@@ -92,6 +98,7 @@ int main(int argc, char **argv)
     n += dcc_enc_art_request(s++, 5, 0, out + n, sizeof out - n);
     n += dcc_enc_log(s++, "boot ok", out + n, sizeof out - n);
     n += dcc_enc_pong(s++, 42, out + n, sizeof out - n);
+    n += dcc_enc_deck(s++, 11, out + n, sizeof out - n);
     CHECK(n == len);
     CHECK(memcmp(out, golden, len) == 0);
 

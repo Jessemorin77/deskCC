@@ -20,6 +20,7 @@
 #define C_ACCENT    0x39E4FF
 #define C_ACCENT_BG 0x0A1A21
 #define C_ACCENT_LN 0x1F5566
+#define C_RED       0xFF4B4B
 #define C_ORANGE    0xFFB23E
 #define C_ORANGE_BG 0x2A1E0C
 #define C_ORANGE_DIM 0x4A3A1E
@@ -70,7 +71,12 @@ void tab_music_build(lv_obj_t *parent);
 void tab_music_refresh(uint32_t now_ms);
 void tab_music_refresh_art(void);
 
-void tab_webview_build(lv_obj_t *parent);
+/* the button screen (dcc_ui_deck.c) */
+void tab_deck_build(lv_obj_t *parent);
+void tab_deck_refresh(void);
+void tab_deck_tick(const char *rec_time); /* NULL when not recording */
+const char *ui_shortcut_symbol(uint8_t icon);
+uint32_t ui_mix_hex(uint32_t a, uint32_t b, int32_t num, int32_t den); /* a + (b - a) * num / den */
 
 uint32_t ui_now_ms(void);
 

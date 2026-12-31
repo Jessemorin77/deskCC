@@ -17,6 +17,7 @@ extern "C" {
 #define DCC_STR_MAX 255
 #define DCC_MAX_SESSIONS 32
 #define DCC_MAX_SHORTCUTS 12
+#define DCC_MAX_DECK 12
 
 /* Message types */
 enum {
@@ -24,11 +25,12 @@ enum {
     DCC_H_ART_BEGIN = 0x05, DCC_H_ART_CHUNK = 0x06, DCC_H_PROFILE = 0x07, DCC_H_SHORTCUTS = 0x08,
     DCC_H_HUD = 0x09, DCC_H_MIC = 0x0A, DCC_H_SET_TAB = 0x0B, DCC_H_TIME = 0x0C, DCC_H_PING = 0x0D,
     DCC_H_KNOBS = 0x0E, DCC_H_SLEEP = 0x0F,
+    DCC_H_DECK = 0x10, DCC_H_OBS = 0x11, DCC_H_NOTICE = 0x12,
     DCC_D_HELLO = 0x81, DCC_D_INPUT = 0x82, DCC_D_ACTION = 0x83, DCC_D_TAB = 0x84,
     DCC_D_ART_REQUEST = 0x85, DCC_D_LOG = 0x86, DCC_D_PONG = 0x8D,
 };
 
-enum { DCC_TAB_HOME, DCC_TAB_VOLUMES, DCC_TAB_SYSTEM, DCC_TAB_MUSIC, DCC_TAB_WEBVIEW, DCC_TAB_COUNT };
+enum { DCC_TAB_HOME, DCC_TAB_VOLUMES, DCC_TAB_SYSTEM, DCC_TAB_MUSIC, DCC_TAB_DECK, DCC_TAB_COUNT };
 enum { DCC_SRC_KNOB_L, DCC_SRC_KNOB_R, DCC_SRC_KEY1, DCC_SRC_KEY2, DCC_SRC_KEY3 };
 enum { DCC_KIND_ROTATE, DCC_KIND_PRESS, DCC_KIND_RELEASE, DCC_KIND_LONG };
 enum { DCC_SF_MUTED = 1, DCC_SF_MASTER = 2, DCC_SF_MIC = 4, DCC_SF_ACTIVE = 8 };
@@ -37,7 +39,9 @@ enum { DCC_MEDIA_TOGGLE, DCC_MEDIA_NEXT, DCC_MEDIA_PREV };
 enum { DCC_ART_SLOT_SMALL, DCC_ART_SLOT_LARGE };
 enum { DCC_ART_FMT_RGB565, DCC_ART_FMT_JPEG };
 enum { DCC_PLAY_NONE, DCC_PLAY_PLAYING, DCC_PLAY_PAUSED };
-enum { DCC_ACT_SET_VOLUME = 1, DCC_ACT_TOGGLE_MUTE = 2, DCC_ACT_MEDIA = 3, DCC_ACT_SHORTCUT = 4, DCC_ACT_MIC_TOGGLE = 5 };
+enum { DCC_ACT_SET_VOLUME = 1, DCC_ACT_TOGGLE_MUTE = 2, DCC_ACT_MEDIA = 3, DCC_ACT_SHORTCUT = 4, DCC_ACT_MIC_TOGGLE = 5, DCC_ACT_DECK = 6 };
+enum { DCC_DF_ON = 1, DCC_DF_DIM = 2 }; /* button lit / can't do anything right now */
+enum { DCC_OF_CONNECTED = 1, DCC_OF_RECORDING = 2, DCC_OF_PAUSED = 4, DCC_OF_STREAMING = 8 };
 #define DCC_NO_GPU 255
 #define DCC_NO_TEMP (-128)
 #define DCC_ART_SMALL_PX 96
@@ -63,6 +67,8 @@ typedef struct {
 
 typedef struct { uint8_t id, flags, icon; dcc_str_t label; } dcc_shortcut_t;
 
+typedef struct { uint8_t id, flags, icon, color; dcc_str_t label; } dcc_deck_btn_t;
+
 /* A decoded host->device message. Large members are kept in one union. */
 typedef struct {
     uint8_t type;
@@ -83,6 +89,9 @@ typedef struct {
         struct { uint32_t nonce; } ping;
         struct { int8_t step; uint16_t left, right; } knobs; /* signed % per detent; session ids, 0 = none */
         struct { uint16_t after_s; } sleep; /* 0 = never */
+        struct { uint8_t count; dcc_deck_btn_t items[DCC_MAX_DECK]; } deck;
+        struct { uint8_t flags; uint32_t record_s; } obs;
+        struct { dcc_str_t text; } notice;
     } u;
 } dcc_host_msg_t;
 
@@ -123,6 +132,7 @@ size_t dcc_enc_toggle_mute(uint8_t seq, uint16_t session, uint8_t *out, size_t c
 size_t dcc_enc_media(uint8_t seq, uint8_t cmd, uint8_t *out, size_t cap);
 size_t dcc_enc_shortcut(uint8_t seq, uint8_t id, uint8_t *out, size_t cap);
 size_t dcc_enc_mic_toggle(uint8_t seq, uint8_t *out, size_t cap);
+size_t dcc_enc_deck(uint8_t seq, uint8_t id, uint8_t *out, size_t cap);
 size_t dcc_enc_tab(uint8_t seq, uint8_t tab, uint8_t *out, size_t cap);
 size_t dcc_enc_art_request(uint8_t seq, uint32_t art_id, uint8_t slot, uint8_t *out, size_t cap);
 size_t dcc_enc_log(uint8_t seq, const char *text, uint8_t *out, size_t cap);

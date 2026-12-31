@@ -22,12 +22,33 @@ export interface Shortcut {
   steals_focus: boolean;
 }
 
+export interface DeckButton {
+  label: string;
+  icon: string;
+  color: string;
+  action: string;
+}
+
+export interface ObsState {
+  connected: boolean;
+  recording: boolean;
+  paused: boolean;
+  streaming: boolean;
+  replay: boolean;
+  record_s: number;
+  scene: string;
+  scenes: string[];
+  error: string | null;
+}
+
 export interface Config {
   link: string;
   volume_step: number;
   reverse_knobs: boolean;
   sleep_enabled: boolean;
   sleep_minutes: number;
+  obs: { enabled: boolean; host: string; port: number; password: string };
+  deck: DeckButton[];
   profiles: Profile[];
   shortcuts: Shortcut[];
 }
@@ -41,6 +62,7 @@ export interface Status {
   foreground: string;
   mic_muted: boolean;
   last_error: string | null;
+  obs: ObsState;
 }
 
 const inTauri = "__TAURI_INTERNALS__" in window;
@@ -52,6 +74,14 @@ const demoConfig: Config = {
   reverse_knobs: false,
   sleep_enabled: true,
   sleep_minutes: 2,
+  obs: { enabled: true, host: "", port: 0, password: "" },
+  deck: [
+    { label: "Record", icon: "record_dot", color: "red", action: "obs:record" },
+    { label: "Pause rec", icon: "pause", color: "orange", action: "obs:pause" },
+    { label: "Save clip", icon: "clip", color: "cyan", action: "obs:replay" },
+    { label: "Mute Discord", icon: "chat", color: "blue", action: "mute:Discord.exe" },
+    { label: "Twitch", icon: "globe", color: "purple", action: "open:https://twitch.tv" },
+  ],
   profiles: [
     { name: "Default", match_exe: [], left_knob: "game_or_master", right_knob: "app:Discord.exe", left_press: "mute_target", right_press: "mute_target", key1: "tab:cycle", key1_long: "tab:home", key2: "mic_toggle", key2_long: "none", key3: "media:toggle", key3_long: "media:next" },
     { name: "CS2", match_exe: ["cs2.exe"], left_knob: "app:cs2.exe", right_knob: "app:Discord.exe", left_press: "mute_target", right_press: "mute_target", key1: "tab:cycle", key1_long: "tab:home", key2: "mic_toggle", key2_long: "none", key3: "media:toggle", key3_long: "media:next" },
@@ -65,7 +95,7 @@ export const api = {
   getStatus: (): Promise<Status> =>
     inTauri
       ? invoke("get_status")
-      : Promise.resolve({ connected: true, apps: ["cs2.exe", "Discord.exe", "Spotify.exe"], link: "preview", device: "simulator", profile: "CS2", foreground: "cs2.exe", mic_muted: false, last_error: null }),
+      : Promise.resolve({ connected: true, apps: ["cs2.exe", "Discord.exe", "Spotify.exe"], link: "preview", device: "simulator", profile: "CS2", foreground: "cs2.exe", mic_muted: false, last_error: null, obs: { connected: true, recording: false, paused: false, streaming: false, replay: false, record_s: 0, scene: "Game", scenes: ["Game", "Face cam"], error: null } }),
   listPorts: (): Promise<string[]> => (inTauri ? invoke("list_ports") : Promise.resolve(["COM3"])),
   configPath: (): Promise<string> => (inTauri ? invoke("get_config_path") : Promise.resolve("(preview)")),
 };

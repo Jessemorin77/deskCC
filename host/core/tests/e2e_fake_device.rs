@@ -163,6 +163,8 @@ fn reverse_knobs_swaps_direction() {
     let mut cfg = Config::default();
     cfg.link = format!("tcp:{}", l.local_addr().unwrap());
     cfg.reverse_knobs = true;
+    cfg.sleep_minutes = 10;
+    let mut changed = cfg.clone();
     let audio = mock::MockAudio::new();
     let fg = std::sync::Arc::new(std::sync::Mutex::new(Some("cs2.exe".to_string())));
     let handle = deskcc_core::spawn(cfg, move || mock::platform_with(audio, fg));
@@ -170,11 +172,19 @@ fn reverse_knobs_swaps_direction() {
     let mut d = FakeDevice::accept(&l);
     d.expect("Hello", |m| matches!(m, HostMsg::Hello { .. }));
     d.send(DevMsg::DeviceHello { proto: p::PROTO_VERSION, fw: "test".into(), hw: "fake".into() });
+    d.pump(Duration::from_millis(600));
+    assert!(d.log.iter().any(|m| matches!(m, HostMsg::Sleep { after_s: 600 })));
     d.expect("Knobs", |m| matches!(m, HostMsg::Knobs { step: -2, left, right } if *left != 0 && *right != 0));
 
     // Discord starts at 55: +3 detents now turns it down
     d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 3 });
     let hud = d.expect("HUD", |m| matches!(m, HostMsg::Hud { .. }));
+
+    // sleep switched off in settings reaches the device without a reconnect
+    changed.sleep_enabled = false;
+    handle.control.send(deskcc_core::engine::Control::Reload(changed)).unwrap();
+    d.expect("Sleep off", |m| matches!(m, HostMsg::Sleep { after_s: 0 }));
+
     assert!(matches!(&hud, HostMsg::Hud { volume: 49, name, .. } if name == "Discord"), "{hud:?}");
 
     drop(d);

@@ -96,6 +96,11 @@ static void apply(const dcc_host_msg_t *h)
         m->knob_id[1] = h->u.knobs.right;
         dcc_ui_refresh_sessions();
         break;
+    case DCC_H_SLEEP:
+        dcc_app_set_idle_ms(h->u.sleep.after_s * 1000u);
+        last_activity_ms = t; /* count from the moment it was set */
+        if (!idle_ms && dcc_ui_is_ambient()) dcc_ui_set_ambient(false);
+        break;
     case DCC_H_NOW_PLAYING: {
         const dcc_now_playing_t *n = &h->u.now_playing;
         /* Routine re-sync of the song that is already running: positions are whole seconds, so keep

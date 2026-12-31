@@ -15,6 +15,8 @@ const PRESS_OPTIONS: [string, string][] = [
   ["tab:music", "Music tab"],
 ];
 const ICONS = ["generic", "record", "clip", "camera", "chat", "game", "globe", "music"];
+const SLEEP_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120];
+const minutesLabel = (m: number) => (m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minute${m === 1 ? "" : "s"}`);
 const SIM_LINK = "tcp:127.0.0.1:7878";
 
 function knobOptions(apps: string[], current: string[]): [string, string][] {
@@ -170,6 +172,33 @@ export default function App() {
             >
               <option value="normal">Normal</option>
               <option value="reversed">Reversed</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Sleep</h2>
+        <p className="hint">When you haven't touched the device for a while, it shows the clock screen. A touch, knob or key wakes it.</p>
+        <div className="row">
+          <label className="check">
+            <input type="checkbox" checked={cfg.sleep_enabled} onChange={(e) => update((c) => (c.sleep_enabled = e.target.checked))} />
+            Go to sleep when idle
+          </label>
+          <label className="field">
+            <span>Sleep after</span>
+            <select
+              disabled={!cfg.sleep_enabled}
+              value={cfg.sleep_minutes}
+              onChange={(e) => update((c) => (c.sleep_minutes = Number(e.target.value)))}
+            >
+              {[...new Set([...SLEEP_MINUTES, cfg.sleep_minutes])]
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {minutesLabel(m)}
+                  </option>
+                ))}
             </select>
           </label>
         </div>

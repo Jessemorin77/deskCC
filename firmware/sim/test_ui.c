@@ -182,6 +182,17 @@ int main(void)
     pc_hud(62);
     CHECK(hud_number() == 62);
 
+    /* sleep timer from the app's settings */
+    run(1600);
+    b16(60); pc(DCC_H_SLEEP);
+    run(59000); CHECK(!dcc_ui_is_ambient());
+    run(1500); CHECK(dcc_ui_is_ambient());
+    dcc_app_rotate(DCC_SRC_KNOB_R, 1); CHECK(!dcc_ui_is_ambient());
+    run(59000); CHECK(!dcc_ui_is_ambient());
+    run(1500); CHECK(dcc_ui_is_ambient());
+    b16(0); pc(DCC_H_SLEEP); CHECK(!dcc_ui_is_ambient()); /* switched off while asleep */
+    run(300000); CHECK(!dcc_ui_is_ambient());
+
     printf(failures ? "UI tests: %d FAILED\n" : "UI tests: all passed\n", failures);
     return failures != 0;
 }

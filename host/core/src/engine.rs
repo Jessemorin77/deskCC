@@ -302,6 +302,7 @@ impl<'a> Session<'a> {
                     *cfg = c;
                     self.profile.clear(); // force resend
                     let _ = self.send_shortcuts(cfg);
+                    let _ = self.send(&p::HostMsg::Sleep { after_s: cfg.sleep_after_s() });
                     let _ = self.update_focus(cfg);
                 }
                 Err(_) => {}
@@ -408,6 +409,7 @@ impl<'a> Session<'a> {
         debug!("handshake: time+focus {:?}", t.elapsed());
         let t = Instant::now();
         self.send_shortcuts(cfg)?;
+        self.send(&p::HostMsg::Sleep { after_s: cfg.sleep_after_s() })?;
         self.sync_sessions(cfg, true)?;
         self.send_mic()?;
         debug!("handshake: shortcuts+sessions+mic {:?}", t.elapsed());

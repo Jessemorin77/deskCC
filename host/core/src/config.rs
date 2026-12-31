@@ -141,6 +141,9 @@ pub struct Config {
     pub volume_step: u8,
     /// Swap the turn direction of both knobs, for builds where clockwise turns the volume down.
     pub reverse_knobs: bool,
+    /// Show the screen saver after `sleep_minutes` without touch, knob or key.
+    pub sleep_enabled: bool,
+    pub sleep_minutes: u16,
     pub profiles: Vec<Profile>,
     pub shortcuts: Vec<Shortcut>,
 }
@@ -166,6 +169,8 @@ impl Default for Config {
             link: "auto".into(),
             volume_step: 2,
             reverse_knobs: false,
+            sleep_enabled: true,
+            sleep_minutes: 2,
             profiles: vec![Profile::default(), cs2, siege],
             shortcuts: vec![
                 sc("Discord", "chat", "discord://", true),
@@ -228,6 +233,11 @@ impl Config {
         Ok(())
     }
 
+    /// Idle seconds before the device sleeps, 0 = never.
+    pub fn sleep_after_s(&self) -> u16 {
+        if self.sleep_enabled { self.sleep_minutes.clamp(1, 1000) * 60 } else { 0 }
+    }
+
     /// The profile for a foreground exe: first profile whose match_exe contains it, else the first
     /// profile with an empty match list, else the first profile.
     pub fn profile_for(&self, exe: Option<&str>) -> &Profile {
@@ -287,6 +297,7 @@ mod tests {
     fn partial_file_gets_defaults() {
         let c: Config = toml::from_str("link = \"tcp:127.0.0.1:7878\"").unwrap();
         assert_eq!(c.volume_step, 2);
+        assert_eq!(c.sleep_after_s(), 120, "configs from before the setting keep the old behavior");
         assert_eq!(c.profiles.len(), 3);
     }
 }

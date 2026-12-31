@@ -301,24 +301,24 @@ void tab_home_refresh_stats(void)
     int8_t temp[2] = { m->stats.cpu_temp_c, m->stats.gpu_temp_c };
     for (int i = 0; i < 2; i++) {
         if (pct[i] == DCC_NO_GPU) {
-            lv_label_set_text(home.gauge_val[i], "--");
+            ui_set_text(home.gauge_val[i], "--");
             lv_arc_set_value(home.gauge[i], 0);
         } else {
-            lv_label_set_text_fmt(home.gauge_val[i], "%u%%", pct[i]);
+            ui_set_textf(home.gauge_val[i], "%u%%", pct[i]);
             lv_arc_set_value(home.gauge[i], pct[i]);
         }
-        if (temp[i] == DCC_NO_TEMP) lv_label_set_text(home.gauge_temp[i], "");
-        else lv_label_set_text_fmt(home.gauge_temp[i], "%d\xC2\xB0" "C", temp[i]);
+        if (temp[i] == DCC_NO_TEMP) ui_set_text(home.gauge_temp[i], "");
+        else ui_set_textf(home.gauge_temp[i], "%d\xC2\xB0" "C", temp[i]);
     }
     unsigned total = (unsigned)((m->stats.ram_total_mb + 512) / 1024);
-    lv_label_set_text_fmt(home.ram_val, "%.1f / %u GB", m->stats.ram_used_mb / 1024.0, total);
+    ui_set_textf(home.ram_val, "%.1f / %u GB", m->stats.ram_used_mb / 1024.0, total);
     int lit = m->stats.ram_total_mb ? (int)((uint64_t)m->stats.ram_used_mb * RAM_SEGS / m->stats.ram_total_mb + 0) : 0;
     for (int i = 0; i < RAM_SEGS; i++)
         lv_obj_set_style_bg_color(home.ram_seg[i], lv_color_hex(i < lit ? C_ACCENT : 0x1A2230), 0);
     ui_fmt_rate(a, sizeof a, m->stats.net_down_kbps);
     ui_fmt_rate(b, sizeof b, m->stats.net_up_kbps);
-    lv_label_set_text_fmt(home.net_down, LV_SYMBOL_DOWN " %s", a);
-    lv_label_set_text_fmt(home.net_up, LV_SYMBOL_UP " %s", b);
+    ui_set_textf(home.net_down, LV_SYMBOL_DOWN " %s", a);
+    ui_set_textf(home.net_up, LV_SYMBOL_UP " %s", b);
     lv_chart_set_range(home.net_chart, LV_CHART_AXIS_PRIMARY_Y, 0, net_range());
     fill_series_u32(home.net_chart, home.down_ser, m->down_hist);
     fill_series_u32(home.net_chart, home.up_ser, m->up_hist);
@@ -352,15 +352,15 @@ void tab_home_refresh_sessions(void)
     for (int i = 0; i < 2; i++) {
         const dcc_session_t *s = dcc_model_session_by_knob(i == 0 ? DCC_KNOB_LEFT : DCC_KNOB_RIGHT);
         if (!s) {
-            lv_label_set_text(home.knob_val[i], "--");
-            lv_label_set_text(home.knob_app[i], "Not set");
+            ui_set_text(home.knob_val[i], "--");
+            ui_set_text(home.knob_app[i], "Not set");
             ui_seg_ring_set(&home.knob_ring[i], 0, C_ACCENT, C_ACCENT, KNOB_SEGS, 0x1A2230);
             continue;
         }
         bool muted = s->flags & DCC_SF_MUTED;
-        lv_label_set_text_fmt(home.knob_val[i], "%u", s->volume);
+        ui_set_textf(home.knob_val[i], "%u", s->volume);
         lv_obj_set_style_text_color(home.knob_val[i], lv_color_hex(muted ? C_ORANGE : C_TEXT), 0);
-        lv_label_set_text(home.knob_app[i], knob_name(s->name.s));
+        ui_set_text(home.knob_app[i], knob_name(s->name.s));
         int lit = (s->volume * KNOB_SEGS + 50) / 100;
         ui_seg_ring_set(&home.knob_ring[i], lit, muted ? C_ORANGE_DIM : C_ACCENT, muted ? C_ORANGE_DIM : C_ACCENT, KNOB_SEGS, 0x1A2230);
     }
@@ -371,29 +371,29 @@ void tab_home_refresh_now_playing(uint32_t now_ms)
     dcc_model_t *m = dcc_model();
     char a[16], b[16];
     if (m->np.state == DCC_PLAY_NONE) {
-        lv_label_set_text(home.np_caption, "NOW PLAYING");
-        lv_label_set_text(home.np_title, "Nothing playing");
-        lv_label_set_text(home.np_artist, "");
+        ui_set_text(home.np_caption, "NOW PLAYING");
+        ui_set_text(home.np_title, "Nothing playing");
+        ui_set_text(home.np_artist, "");
         lv_bar_set_value(home.np_bar, 0, LV_ANIM_OFF);
-        lv_label_set_text(home.np_pos, "0:00");
-        lv_label_set_text(home.np_dur, "0:00");
-        lv_label_set_text(home.np_play_lbl, LV_SYMBOL_PLAY);
+        ui_set_text(home.np_pos, "0:00");
+        ui_set_text(home.np_dur, "0:00");
+        ui_set_text(home.np_play_lbl, LV_SYMBOL_PLAY);
         return;
     }
     if (m->np.source.s[0])
-        lv_label_set_text_fmt(home.np_caption, "%s \xC2\xB7 %s", m->np.state == DCC_PLAY_PLAYING ? "NOW PLAYING" : "PAUSED", m->np.source.s);
+        ui_set_textf(home.np_caption, "%s \xC2\xB7 %s", m->np.state == DCC_PLAY_PLAYING ? "NOW PLAYING" : "PAUSED", m->np.source.s);
     else
-        lv_label_set_text(home.np_caption, m->np.state == DCC_PLAY_PLAYING ? "NOW PLAYING" : "PAUSED");
-    lv_label_set_text(home.np_title, m->np.title.s);
-    lv_label_set_text(home.np_artist, m->np.artist.s);
+        ui_set_text(home.np_caption, m->np.state == DCC_PLAY_PLAYING ? "NOW PLAYING" : "PAUSED");
+    ui_set_text(home.np_title, m->np.title.s);
+    ui_set_text(home.np_artist, m->np.artist.s);
     uint32_t pos = dcc_model_np_pos(now_ms);
     lv_bar_set_range(home.np_bar, 0, m->np.dur_s ? m->np.dur_s : 1);
-    lv_bar_set_value(home.np_bar, (int32_t)pos, LV_ANIM_OFF);
+    lv_bar_set_value(home.np_bar, m->np.dur_s ? (int32_t)pos : 0, LV_ANIM_OFF);
     ui_fmt_time(a, sizeof a, pos);
     ui_fmt_time(b, sizeof b, m->np.dur_s);
-    lv_label_set_text(home.np_pos, a);
-    lv_label_set_text(home.np_dur, b);
-    lv_label_set_text(home.np_play_lbl, m->np.state == DCC_PLAY_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    ui_set_text(home.np_pos, a);
+    ui_set_text(home.np_dur, b);
+    ui_set_text(home.np_play_lbl, m->np.state == DCC_PLAY_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }
 
 void tab_home_refresh_art(void)
@@ -463,7 +463,7 @@ static void vol_slider_cb(lv_event_t *e)
 {
     int i = (int)(uintptr_t)lv_event_get_user_data(e);
     int32_t v = lv_slider_get_value(vol.slider[i]);
-    lv_label_set_text_fmt(vol.val[i], "%d", (int)v);
+    ui_set_textf(vol.val[i], "%d", (int)v);
     bool final = lv_event_get_code(e) == LV_EVENT_RELEASED;
     if ((final || ui_now_ms() - vol.last_sent[i] > 60) && dcc_ui_cbs && dcc_ui_cbs->set_volume) {
         dcc_ui_cbs->set_volume(vol.ids[i], (uint8_t)v);
@@ -570,8 +570,8 @@ void tab_volumes_refresh(void)
         char name[64], sub[64];
         split_name(s->name.s, name, sizeof name, sub, sizeof sub);
         if (!sub[0]) snprintf(sub, sizeof sub, "%s", (s->flags & DCC_SF_MASTER) ? "Output" : mic ? "Default input" : "");
-        lv_label_set_text(vol.name[i], name);
-        lv_label_set_text(vol.sub[i], sub);
+        ui_set_text(vol.name[i], name);
+        ui_set_text(vol.sub[i], sub);
 
         const char *tag = NULL;
         uint32_t tag_c = C_ACCENT;
@@ -579,11 +579,11 @@ void tab_volumes_refresh(void)
         else if (s->knob == DCC_KNOB_RIGHT) tag = "R KNOB";
         else if (mic) { tag = "KEY 2"; tag_c = C_ORANGE; }
         if (tag) {
-            lv_label_set_text(vol.tag[i], tag);
+            ui_set_text(vol.tag[i], tag);
             lv_obj_set_style_bg_color(vol.tag[i], lv_color_hex(tag_c), 0);
             lv_obj_set_style_bg_opa(vol.tag[i], LV_OPA_COVER, 0);
         } else {
-            lv_label_set_text(vol.tag[i], " ");
+            ui_set_text(vol.tag[i], " ");
             lv_obj_set_style_bg_opa(vol.tag[i], LV_OPA_TRANSP, 0);
         }
         uint32_t edge = muted ? C_ORANGE : (s->knob ? C_ACCENT : C_BORDER);
@@ -594,13 +594,13 @@ void tab_volumes_refresh(void)
         ui_style_slider(vol.slider[i], muted ? C_ORANGE : C_ACCENT);
         lv_obj_set_style_opa(vol.slider[i], muted ? LV_OPA_50 : LV_OPA_COVER, 0);
         if (muted) {
-            lv_label_set_text(vol.val[i], "MUTED");
+            ui_set_text(vol.val[i], "MUTED");
             lv_obj_set_style_text_color(vol.val[i], lv_color_hex(C_ORANGE), 0);
         } else {
-            lv_label_set_text_fmt(vol.val[i], "%u", s->volume);
+            ui_set_textf(vol.val[i], "%u", s->volume);
             lv_obj_set_style_text_color(vol.val[i], lv_color_hex(C_TEXT), 0);
         }
-        lv_label_set_text(vol.btn_lbl[i], muted ? "Unmute" : "Mute");
+        ui_set_text(vol.btn_lbl[i], muted ? "Unmute" : "Mute");
         lv_obj_set_style_bg_color(vol.btn[i], lv_color_hex(muted ? C_ORANGE : C_SURFACE2), 0);
         lv_obj_set_style_text_color(vol.btn_lbl[i], lv_color_hex(muted ? C_BG : C_TEXT), 0);
     }
@@ -663,20 +663,20 @@ void tab_system_refresh(void)
     if (!m->have_stats) return;
     const dcc_stats_t *s = &m->stats;
     char a[24], b[24];
-    if (s->cpu_temp_c != DCC_NO_TEMP) lv_label_set_text_fmt(sys.cpu_cap, "CPU  %d°C", s->cpu_temp_c);
-    lv_label_set_text_fmt(sys.cpu_val, "%u%%", s->cpu_pct);
-    lv_label_set_text_fmt(sys.ram_val, "%.1f / %u GB", s->ram_used_mb / 1024.0, (unsigned)((s->ram_total_mb + 512) / 1024));
+    if (s->cpu_temp_c != DCC_NO_TEMP) ui_set_textf(sys.cpu_cap, "CPU  %d°C", s->cpu_temp_c);
+    ui_set_textf(sys.cpu_val, "%u%%", s->cpu_pct);
+    ui_set_textf(sys.ram_val, "%.1f / %u GB", s->ram_used_mb / 1024.0, (unsigned)((s->ram_total_mb + 512) / 1024));
     ui_fmt_rate(a, sizeof a, s->net_down_kbps);
     ui_fmt_rate(b, sizeof b, s->net_up_kbps);
-    lv_label_set_text_fmt(sys.net_down, LV_SYMBOL_DOWN " %s", a);
-    lv_label_set_text_fmt(sys.net_up, LV_SYMBOL_UP " %s", b);
+    ui_set_textf(sys.net_down, LV_SYMBOL_DOWN " %s", a);
+    ui_set_textf(sys.net_up, LV_SYMBOL_UP " %s", b);
     if (s->gpu_pct == DCC_NO_GPU) {
-        lv_label_set_text(sys.gpu_cap, "GPU  NO DATA");
-        lv_label_set_text(sys.gpu_val, "--");
+        ui_set_text(sys.gpu_cap, "GPU  NO DATA");
+        ui_set_text(sys.gpu_val, "--");
     } else {
-        if (s->gpu_temp_c != DCC_NO_TEMP) lv_label_set_text_fmt(sys.gpu_cap, "GPU  %d°C", s->gpu_temp_c);
-        else lv_label_set_text(sys.gpu_cap, "GPU");
-        lv_label_set_text_fmt(sys.gpu_val, "%u%%", s->gpu_pct);
+        if (s->gpu_temp_c != DCC_NO_TEMP) ui_set_textf(sys.gpu_cap, "GPU  %d°C", s->gpu_temp_c);
+        else ui_set_text(sys.gpu_cap, "GPU");
+        ui_set_textf(sys.gpu_val, "%u%%", s->gpu_pct);
     }
     fill_series_u8(sys.cpu_chart, sys.cpu_ser, m->cpu_hist);
     fill_series_u8(sys.ram_chart, sys.ram_ser, m->ram_hist);
@@ -744,26 +744,26 @@ void tab_music_refresh(uint32_t now_ms)
     dcc_model_t *m = dcc_model();
     char a[16], b[16];
     if (m->np.state == DCC_PLAY_NONE) {
-        lv_label_set_text(mus.caption, "NOW PLAYING");
-        lv_label_set_text(mus.title, "Nothing playing");
-        lv_label_set_text(mus.artist, "");
-        lv_label_set_text(mus.album, "");
+        ui_set_text(mus.caption, "NOW PLAYING");
+        ui_set_text(mus.title, "Nothing playing");
+        ui_set_text(mus.artist, "");
+        ui_set_text(mus.album, "");
         lv_bar_set_value(mus.bar, 0, LV_ANIM_OFF);
-        lv_label_set_text(mus.play_lbl, LV_SYMBOL_PLAY);
+        ui_set_text(mus.play_lbl, LV_SYMBOL_PLAY);
         return;
     }
-    lv_label_set_text_fmt(mus.caption, "NOW PLAYING - %s", m->np.source.s);
-    lv_label_set_text(mus.title, m->np.title.s);
-    lv_label_set_text(mus.artist, m->np.artist.s);
-    lv_label_set_text(mus.album, m->np.album.s);
+    ui_set_textf(mus.caption, "NOW PLAYING - %s", m->np.source.s);
+    ui_set_text(mus.title, m->np.title.s);
+    ui_set_text(mus.artist, m->np.artist.s);
+    ui_set_text(mus.album, m->np.album.s);
     uint32_t pos = dcc_model_np_pos(now_ms);
     lv_bar_set_range(mus.bar, 0, m->np.dur_s ? m->np.dur_s : 1);
-    lv_bar_set_value(mus.bar, (int32_t)pos, LV_ANIM_OFF);
+    lv_bar_set_value(mus.bar, m->np.dur_s ? (int32_t)pos : 0, LV_ANIM_OFF);
     ui_fmt_time(a, sizeof a, pos);
     ui_fmt_time(b, sizeof b, m->np.dur_s);
-    lv_label_set_text(mus.pos, a);
-    lv_label_set_text(mus.dur, b);
-    lv_label_set_text(mus.play_lbl, m->np.state == DCC_PLAY_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    ui_set_text(mus.pos, a);
+    ui_set_text(mus.dur, b);
+    ui_set_text(mus.play_lbl, m->np.state == DCC_PLAY_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }
 
 void tab_music_refresh_art(void)

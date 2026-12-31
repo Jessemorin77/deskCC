@@ -1,6 +1,7 @@
 /* DeskCC UI core: theme helpers, status bar, nav bar, tab switching and overlays. */
 #include "dcc_ui_priv.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,14 +14,32 @@ static lv_obj_t *scr, *content, *tabs[DCC_TAB_COUNT], *nav_btns[DCC_TAB_COUNT];
 static lv_obj_t *st_time, *st_profile, *st_mic, *st_mic_lbl, *st_mic_dot, *st_link, *st_link_lbl, *st_link_dot;
 static lv_obj_t *hud_layer, *hud_name, *hud_hint, *hud_value, *hud_unit, *hud_profile;
 static ui_seg_ring_t hud_ring;
-static lv_obj_t *amb_layer, *amb_clock, *amb_date, *amb_stats, *amb_title, *amb_artist, *amb_bar, *amb_art_box, *amb_art;
+static lv_obj_t *amb_layer, *amb_clock, *amb_ampm, *amb_date, *amb_stats, *amb_title, *amb_artist, *amb_bar, *amb_art_box, *amb_art;
 static lv_obj_t *wait_layer;
 static uint8_t cur_tab;
 static uint32_t hud_until;
 static bool ambient;
 static uint32_t last_ms;
+/* Refreshes held back while the volume HUD or the screen saver hides the tabs. */
+enum { DIRTY_STATS = 1, DIRTY_SESSIONS = 2, DIRTY_NP = 4 };
+static uint8_t dirty;
 
 uint32_t ui_now_ms(void) { return last_ms; }
+
+void ui_set_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+}
+
+void ui_set_textf(lv_obj_t *label, const char *fmt, ...)
+{
+    char buf[320];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    ui_set_text(label, buf);
+}
 
 /* ---------------- helpers ---------------- */
 
@@ -78,21 +97,33 @@ void ui_seg_ring_create(ui_seg_ring_t *r, lv_obj_t *parent, int32_t cx, int32_t 
         r->pts[i][0].y = cy - (lv_value_precise_t)(r_in * c / 32767);
         r->pts[i][1].x = cx + (lv_value_precise_t)(r_out * s / 32767);
         r->pts[i][1].y = cy - (lv_value_precise_t)(r_out * c / 32767);
+        /* A line object spans from its origin to its furthest point. Put the origin at the segment's own
+         * corner, or lighting one segment would redraw everything between it and the parent's corner. */
+        lv_value_precise_t ox = LV_MIN(r->pts[i][0].x, r->pts[i][1].x), oy = LV_MIN(r->pts[i][0].y, r->pts[i][1].y);
+        for (int k = 0; k < 2; k++) { r->pts[i][k].x -= ox; r->pts[i][k].y -= oy; }
         lv_obj_t *l = lv_line_create(parent);
+        lv_obj_set_pos(l, (int32_t)ox, (int32_t)oy);
         lv_line_set_points(l, r->pts[i], 2);
         lv_obj_set_style_line_width(l, width, 0);
         lv_obj_set_style_line_rounded(l, true, 0);
         lv_obj_set_style_line_color(l, lv_color_hex(C_TRACK), 0);
         lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
         r->seg[i] = l;
+        r->color[i] = C_TRACK;
     }
+}
+
+void ui_seg_ring_color(ui_seg_ring_t *r, int i, uint32_t color)
+{
+    if (r->color[i] == color) return;
+    r->color[i] = color;
+    lv_obj_set_style_line_color(r->seg[i], lv_color_hex(color), 0);
 }
 
 void ui_seg_ring_set(ui_seg_ring_t *r, int lit, uint32_t on, uint32_t hot, int hot_from, uint32_t off)
 {
     for (int i = 0; i < r->n; i++) {
-        uint32_t c = i < lit ? (i >= hot_from ? hot : on) : off;
-        lv_obj_set_style_line_color(r->seg[i], lv_color_hex(c), 0);
+        ui_seg_ring_color(r, i, i < lit ? (i >= hot_from ? hot : on) : off);
     }
 }
 
@@ -324,7 +355,7 @@ static void build_nav(void)
         lv_obj_t *tx = lv_label_create(b);
         lv_obj_set_style_text_font(tx, &dcc_hud_12, 0);
         lv_obj_set_style_text_letter_space(tx, 3, 0);
-        lv_label_set_text(tx, names[i]);
+        ui_set_text(tx, names[i]);
         lv_obj_center(tx);
         lv_obj_add_event_cb(b, nav_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
         nav_btns[i] = b;
@@ -343,7 +374,8 @@ static lv_obj_t *dim_layer(void)
     return o;
 }
 
-static void hud_click_cb(lv_event_t *e) { (void)e; hud_until = 0; lv_obj_add_flag(hud_layer, LV_OBJ_FLAG_HIDDEN); }
+static void hud_hide(void);
+static void hud_click_cb(lv_event_t *e) { (void)e; hud_hide(); }
 
 #define HUD_CX 400
 #define HUD_CY 200
@@ -353,7 +385,7 @@ static void build_hud(void)
 {
     hud_layer = dim_layer();
     lv_obj_set_style_bg_color(hud_layer, lv_color_hex(C_BG), 0);
-    lv_obj_set_style_bg_opa(hud_layer, 245, 0);
+    lv_obj_set_style_bg_opa(hud_layer, LV_OPA_COVER, 0); /* opaque: nothing underneath has to be drawn */
     lv_obj_add_event_cb(hud_layer, hud_click_cb, LV_EVENT_CLICKED, NULL);
 
     hud_profile = ui_hud_caption(hud_layer, C_DIM, "");
@@ -402,6 +434,7 @@ static void build_ambient(void)
     lv_obj_add_event_cb(amb_layer, amb_click_cb, LV_EVENT_CLICKED, NULL);
     amb_clock = ui_label(amb_layer, &dcc_font_clock, C_TEXT, "--:--");
     lv_obj_set_pos(amb_clock, 44, 24);
+    amb_ampm = ui_label(amb_layer, &dcc_hud_28, C_MUTED, "");
     amb_date = ui_label(amb_layer, &lv_font_montserrat_20, C_MUTED, "");
     lv_obj_set_pos(amb_date, 50, 170);
     amb_stats = ui_label(amb_layer, &lv_font_montserrat_14, C_MUTED, "");
@@ -518,32 +551,57 @@ void dcc_ui_set_tab(uint8_t tab)
 
 uint8_t dcc_ui_get_tab(void) { return cur_tab; }
 
+bool dcc_ui_hud_visible(void) { return !lv_obj_has_flag(hud_layer, LV_OBJ_FLAG_HIDDEN); }
+
+static bool tabs_covered(void) { return ambient || dcc_ui_hud_visible(); }
+
+/* The tabs are visible again: catch up on what was held back. */
+static void tabs_uncovered(void)
+{
+    if (tabs_covered()) return;
+    uint8_t d = dirty;
+    dirty = 0;
+    if (d & DIRTY_STATS) dcc_ui_refresh_stats();
+    if (d & DIRTY_SESSIONS) dcc_ui_refresh_sessions();
+    if (d & DIRTY_NP) dcc_ui_refresh_now_playing(last_ms);
+}
+
+static void hud_hide(void)
+{
+    hud_until = 0;
+    lv_obj_add_flag(hud_layer, LV_OBJ_FLAG_HIDDEN);
+    tabs_uncovered();
+}
+
 void dcc_ui_refresh_stats(void)
 {
+    if (tabs_covered()) { dirty |= DIRTY_STATS; return; }
     tab_home_refresh_stats();
     tab_system_refresh();
 }
 
 void dcc_ui_refresh_sessions(void)
 {
+    if (tabs_covered()) { dirty |= DIRTY_SESSIONS; return; }
     tab_home_refresh_sessions();
     tab_volumes_refresh();
 }
 
-static void ambient_refresh_np(void)
+static void ambient_refresh_np(uint32_t now_ms)
 {
     dcc_model_t *m = dcc_model();
-    lv_label_set_text(amb_title, m->np.state ? m->np.title.s : "Nothing playing");
-    lv_label_set_text(amb_artist, m->np.state ? m->np.artist.s : "");
+    ui_set_text(amb_title, m->np.state ? m->np.title.s : "Nothing playing");
+    ui_set_text(amb_artist, m->np.state ? m->np.artist.s : "");
     lv_bar_set_range(amb_bar, 0, m->np.dur_s ? m->np.dur_s : 1);
-    lv_bar_set_value(amb_bar, (int32_t)dcc_model_np_pos(last_ms), LV_ANIM_OFF);
+    lv_bar_set_value(amb_bar, m->np.dur_s ? (int32_t)dcc_model_np_pos(now_ms) : 0, LV_ANIM_OFF);
 }
 
-void dcc_ui_refresh_now_playing(void)
+void dcc_ui_refresh_now_playing(uint32_t now_ms)
 {
-    tab_home_refresh_now_playing(last_ms);
-    tab_music_refresh(last_ms);
-    ambient_refresh_np();
+    if (ambient) ambient_refresh_np(now_ms);
+    if (tabs_covered()) { dirty |= DIRTY_NP; return; }
+    tab_home_refresh_now_playing(now_ms);
+    tab_music_refresh(now_ms);
 }
 
 void dcc_ui_refresh_art(uint8_t slot)
@@ -567,19 +625,19 @@ void dcc_ui_refresh_shortcuts(void) { tab_home_refresh_shortcuts(); }
 void dcc_ui_refresh_status(void)
 {
     dcc_model_t *m = dcc_model();
-    lv_label_set_text_fmt(st_profile, "PROFILE \xC2\xB7 %s", m->profile[0] ? m->profile : "DEFAULT");
+    ui_set_textf(st_profile, "PROFILE \xC2\xB7 %s", m->profile[0] ? m->profile : "DEFAULT");
     if (m->profile[0]) lv_obj_remove_flag(st_profile, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(st_profile, LV_OBJ_FLAG_HIDDEN);
 
     uint32_t mc = m->mic_muted ? C_ORANGE : C_ACCENT;
-    lv_label_set_text(st_mic_lbl, m->mic_muted ? "MIC MUTED" : "MIC LIVE");
+    ui_set_text(st_mic_lbl, m->mic_muted ? "MIC MUTED" : "MIC LIVE");
     lv_obj_set_style_text_color(st_mic_lbl, lv_color_hex(mc), 0);
     lv_obj_set_style_bg_color(st_mic_dot, lv_color_hex(mc), 0);
     lv_obj_set_style_shadow_color(st_mic_dot, lv_color_hex(mc), 0);
     lv_obj_set_style_bg_color(st_mic, lv_color_hex(C_ORANGE_BG), 0);
     lv_obj_set_style_bg_opa(st_mic, m->mic_muted ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     uint32_t lc = m->connected ? C_ACCENT : C_DIM;
-    lv_label_set_text(st_link_lbl, m->connected ? "PC LINK" : "NO PC");
+    ui_set_text(st_link_lbl, m->connected ? "PC LINK" : "NO PC");
     lv_obj_set_style_text_color(st_link_lbl, lv_color_hex(lc), 0);
     lv_obj_set_style_bg_color(st_link_dot, lv_color_hex(lc), 0);
     lv_obj_set_style_shadow_opa(st_link_dot, m->connected ? LV_OPA_80 : LV_OPA_TRANSP, 0);
@@ -608,74 +666,119 @@ void dcc_ui_tick(uint32_t now_ms)
     last_ms = now_ms;
     dcc_model_t *m = dcc_model();
     uint32_t t = dcc_model_now(now_ms);
-    char buf[64];
+    char buf[16];
     if (t) {
-        snprintf(buf, sizeof buf, "%02u:%02u", (unsigned)((t / 3600) % 24), (unsigned)((t / 60) % 60));
-        lv_label_set_text(st_time, buf);
-        lv_label_set_text(amb_clock, buf);
+        unsigned h24 = (unsigned)((t / 3600) % 24), h12 = h24 % 12 ? h24 % 12 : 12;
+        const char *ampm = h24 < 12 ? "AM" : "PM";
+        snprintf(buf, sizeof buf, "%u:%02u", h12, (unsigned)((t / 60) % 60));
+        ui_set_textf(st_time, "%s %s", buf, ampm);
+        ui_set_text(amb_clock, buf);
+        ui_set_text(amb_ampm, ampm);
+        lv_obj_align_to(amb_ampm, amb_clock, LV_ALIGN_OUT_RIGHT_BOTTOM, 10, 3);
         static const char *wdn[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
         static const char *mon[] = { "January", "February", "March", "April", "May", "June", "July",
                                      "August", "September", "October", "November", "December" };
         int y; unsigned mo, d, wd;
         days_to_date(t / 86400, &y, &mo, &d, &wd);
-        lv_label_set_text_fmt(amb_date, "%s, %s %u", wdn[wd], mon[mo - 1], d);
+        ui_set_textf(amb_date, "%s, %s %u", wdn[wd], mon[mo - 1], d);
     }
     if (m->have_stats) {
-        if (m->stats.gpu_pct != DCC_NO_GPU) lv_label_set_text_fmt(amb_stats, "CPU %u%%\nGPU %u%%", m->stats.cpu_pct, m->stats.gpu_pct);
-        else lv_label_set_text_fmt(amb_stats, "CPU %u%%", m->stats.cpu_pct);
+        if (m->stats.gpu_pct != DCC_NO_GPU) ui_set_textf(amb_stats, "CPU %u%%\nGPU %u%%", m->stats.cpu_pct, m->stats.gpu_pct);
+        else ui_set_textf(amb_stats, "CPU %u%%", m->stats.cpu_pct);
     }
-    if (m->np.state == DCC_PLAY_PLAYING) {
-        tab_home_refresh_now_playing(now_ms);
-        tab_music_refresh(now_ms);
-        ambient_refresh_np();
+    if (m->np.state == DCC_PLAY_PLAYING) dcc_ui_refresh_now_playing(now_ms);
+    if (hud_until && (int32_t)(now_ms - hud_until) >= 0) hud_hide();
+}
+
+/* The ring and number glide to the target. hud_pos is the volume on screen, in 1/16 %. */
+#define HUD_ONE 16
+#define HUD_GLIDE_MS 130
+static int32_t hud_pos, hud_target;
+static bool hud_muted;
+static char hud_shown_name[48]; /* the label itself may hold a "..." shortened copy */
+
+static uint32_t mix_hex(uint32_t a, uint32_t b, int32_t num, int32_t den)
+{
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        int32_t ca = (a >> sh) & 0xFF, cb = (b >> sh) & 0xFF;
+        out |= (uint32_t)(ca + (cb - ca) * num / den) << sh;
     }
-    if (hud_until && now_ms >= hud_until) {
-        hud_until = 0;
-        lv_obj_add_flag(hud_layer, LV_OBJ_FLAG_HIDDEN);
+    return out;
+}
+
+static void hud_draw(void *var, int32_t pos)
+{
+    (void)var;
+    hud_pos = pos;
+    ui_set_textf(hud_value, "%d", (int)((pos + HUD_ONE / 2) / HUD_ONE));
+    const int32_t per_seg = 100 * HUD_ONE; /* pos * HUD_SEGS units per segment */
+    for (int i = 0; i < HUD_SEGS; i++) {
+        uint32_t on = hud_muted ? C_ORANGE_DIM : i >= HUD_SEGS - 5 ? C_ORANGE : C_ACCENT;
+        int32_t fill = pos * HUD_SEGS - i * per_seg; /* the leading segment fades in, so the sweep looks continuous */
+        ui_seg_ring_color(&hud_ring, i, fill <= 0 ? C_TRACK : fill >= per_seg ? on : mix_hex(C_TRACK, on, fill, per_seg));
     }
 }
 
-void dcc_ui_show_hud(const char *name, uint8_t volume, bool muted, uint32_t now_ms)
+void dcc_ui_show_hud(const char *name, uint8_t volume, uint8_t from, bool muted, uint32_t now_ms)
 {
-    if (ambient) dcc_ui_set_ambient(false);
-    char up[48];
+    char up[sizeof hud_shown_name];
     size_t i = 0;
     for (; name && name[i] && i < sizeof up - 1; i++) up[i] = (name[i] >= 'a' && name[i] <= 'z') ? name[i] - 32 : name[i];
     up[i] = 0;
-    lv_label_set_text(hud_name, up);
     dcc_model_t *m = dcc_model();
-    lv_label_set_text_fmt(hud_profile, "PROFILE \xC2\xB7 %s", m->profile[0] ? m->profile : "DEFAULT");
-    int lit = (volume * HUD_SEGS + 50) / 100;
-    if (muted) {
-        ui_seg_ring_set(&hud_ring, lit, C_ORANGE_DIM, C_ORANGE_DIM, HUD_SEGS, C_TRACK);
-        lv_obj_set_style_text_color(hud_value, lv_color_hex(C_ORANGE), 0);
-        lv_label_set_text(hud_unit, "MUTED");
-        lv_obj_set_style_text_color(hud_unit, lv_color_hex(C_ORANGE), 0);
-        lv_label_set_text(hud_hint, "PUSH \xC2\xB7 UNMUTE");
-    } else {
-        ui_seg_ring_set(&hud_ring, lit, C_ACCENT, C_ORANGE, HUD_SEGS - 5, C_TRACK);
-        lv_obj_set_style_text_color(hud_value, lv_color_hex(C_TEXT), 0);
-        lv_label_set_text(hud_unit, "VOLUME");
-        lv_obj_set_style_text_color(hud_unit, lv_color_hex(C_MUTED), 0);
-        lv_label_set_text(hud_hint, "TURN \xC2\xB7 ADJUST     PUSH \xC2\xB7 MUTE");
+    bool opening = !dcc_ui_hud_visible();
+    /* a different app than the one on screen starts from its own volume */
+    bool jump = opening || strcmp(hud_shown_name, up) != 0;
+    if (strcmp(hud_shown_name, up)) {
+        strcpy(hud_shown_name, up);
+        lv_label_set_text(hud_name, up);
     }
-    lv_label_set_text_fmt(hud_value, "%u", volume);
-    bool was_hidden = lv_obj_has_flag(hud_layer, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(hud_layer, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(hud_layer);
-    if (was_hidden) lv_obj_fade_in(hud_layer, 120, 0);
+    ui_set_textf(hud_profile, "PROFILE \xC2\xB7 %s", m->profile[0] ? m->profile : "DEFAULT");
+    if (muted != hud_muted || opening) {
+        hud_muted = muted;
+        lv_obj_set_style_text_color(hud_value, lv_color_hex(muted ? C_ORANGE : C_TEXT), 0);
+        lv_obj_set_style_text_color(hud_unit, lv_color_hex(muted ? C_ORANGE : C_MUTED), 0);
+        ui_set_text(hud_unit, muted ? "MUTED" : "VOLUME");
+        ui_set_text(hud_hint, muted ? "PUSH \xC2\xB7 UNMUTE" : "TURN \xC2\xB7 ADJUST     PUSH \xC2\xB7 MUTE");
+        hud_draw(NULL, hud_pos);
+    }
+    int32_t target = volume * HUD_ONE;
+    if (jump) {
+        lv_anim_delete(hud_layer, hud_draw);
+        hud_draw(NULL, from * HUD_ONE);
+        hud_target = hud_pos;
+    }
+    if (target != hud_target) {
+        hud_target = target;
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, hud_layer);
+        lv_anim_set_exec_cb(&a, hud_draw);
+        lv_anim_set_values(&a, hud_pos, target);
+        lv_anim_set_duration(&a, HUD_GLIDE_MS);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_start(&a); /* replaces a glide that is still running */
+    }
+    if (opening) {
+        lv_obj_remove_flag(hud_layer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(hud_layer);
+    }
     hud_until = now_ms + 1500;
+    if (!hud_until) hud_until = 1;
+    if (ambient) dcc_ui_set_ambient(false);
 }
 
 void dcc_ui_set_ambient(bool on)
 {
     ambient = on;
     if (on) {
-        ambient_refresh_np();
+        ambient_refresh_np(last_ms);
         lv_obj_remove_flag(amb_layer, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(amb_layer);
     } else {
         lv_obj_add_flag(amb_layer, LV_OBJ_FLAG_HIDDEN);
+        tabs_uncovered();
     }
 }
 

@@ -105,6 +105,13 @@ fn full_flow_against_fake_device() {
     assert!(matches!(&hud, HostMsg::Hud { volume: 61, name, .. } if name == "Discord"), "{hud:?}");
     assert!((audio.0.lock().unwrap().iter().find(|s| s.key == "app:discord.exe").unwrap().volume - 0.61).abs() < 1e-3);
 
+    // ---- a fast spin lands on the exact total, and the session list follows
+    for _ in 0..10 {
+        d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 1 });
+    }
+    d.expect("HUD at 81", |m| matches!(m, HostMsg::Hud { volume: 81, .. }));
+    d.expect("Sessions at 81", |m| matches!(m, HostMsg::Sessions(v) if v.iter().any(|s| s.knob == p::knob::RIGHT && s.volume == 81)));
+
     // ---- left knob push -> mute game
     d.send(DevMsg::Input { source: p::source::KNOB_L, kind: p::kind::PRESS, delta: 0 });
     d.send(DevMsg::Input { source: p::source::KNOB_L, kind: p::kind::RELEASE, delta: 0 });
@@ -156,6 +163,8 @@ fn reverse_knobs_swaps_direction() {
     let mut cfg = Config::default();
     cfg.link = format!("tcp:{}", l.local_addr().unwrap());
     cfg.reverse_knobs = true;
+    cfg.sleep_minutes = 10;
+    let mut changed = cfg.clone();
     let audio = mock::MockAudio::new();
     let fg = std::sync::Arc::new(std::sync::Mutex::new(Some("cs2.exe".to_string())));
     let handle = deskcc_core::spawn(cfg, move || mock::platform_with(audio, fg));
@@ -163,11 +172,19 @@ fn reverse_knobs_swaps_direction() {
     let mut d = FakeDevice::accept(&l);
     d.expect("Hello", |m| matches!(m, HostMsg::Hello { .. }));
     d.send(DevMsg::DeviceHello { proto: p::PROTO_VERSION, fw: "test".into(), hw: "fake".into() });
-    d.expect("Sessions", |m| matches!(m, HostMsg::Sessions(_)));
+    d.pump(Duration::from_millis(600));
+    assert!(d.log.iter().any(|m| matches!(m, HostMsg::Sleep { after_s: 600 })));
+    d.expect("Knobs", |m| matches!(m, HostMsg::Knobs { step: -2, left, right } if *left != 0 && *right != 0));
 
     // Discord starts at 55: +3 detents now turns it down
     d.send(DevMsg::Input { source: p::source::KNOB_R, kind: p::kind::ROTATE, delta: 3 });
     let hud = d.expect("HUD", |m| matches!(m, HostMsg::Hud { .. }));
+
+    // sleep switched off in settings reaches the device without a reconnect
+    changed.sleep_enabled = false;
+    handle.control.send(deskcc_core::engine::Control::Reload(changed)).unwrap();
+    d.expect("Sleep off", |m| matches!(m, HostMsg::Sleep { after_s: 0 }));
+
     assert!(matches!(&hud, HostMsg::Hud { volume: 49, name, .. } if name == "Discord"), "{hud:?}");
 
     drop(d);

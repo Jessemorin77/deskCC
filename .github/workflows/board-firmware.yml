@@ -1,0 +1,63 @@
+# Builds the board firmware and packs it with a double-click updater for Windows (no ESP-IDF needed).
+name: Board firmware
+
+on:
+  push:
+    branches: [main]
+    paths: ["firmware/**", ".github/workflows/board-firmware.yml"]
+  pull_request:
+    paths: ["firmware/**", ".github/workflows/board-firmware.yml"]
+  workflow_dispatch:
+
+jobs:
+  ui-test:
+    name: UI tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update && sudo apt-get install -y libsdl2-dev
+          git clone --depth 1 --branch v9.2.2 https://github.com/lvgl/lvgl.git firmware/third_party/lvgl
+          cmake -S firmware/sim -B build-sim
+          cmake --build build-sim -j4 --target ui-test
+          ./build-sim/ui-test
+
+  build:
+    name: Firmware + Windows updater
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          git clone --depth 1 --branch v9.2.2 https://github.com/lvgl/lvgl.git firmware/third_party/lvgl
+          cd firmware/p4
+          idf.py set-target esp32p4
+          idf.py build
+          ./windows-update/package.sh build "$GITHUB_WORKSPACE/DeskCC-board-update"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskCC-board-update
+          path: DeskCC-board-update
+
+  try-updater:
+    name: Updater starts on Windows
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeskCC-board-update
+          path: upd
+      - shell: cmd
+        run: |
+          set DESKCC_NO_PAUSE=1
+          call "upd\Update DeskCC board.bat" > out.txt 2>&1
+          set code=%errorlevel%
+          type out.txt
+          rem no board on this machine: esptool itself must have run and reported that
+          findstr /c:"esptool.py v4" out.txt || exit /b 1
+          findstr /c:"The update did not finish" out.txt || exit /b 1
+          if %code%==1 exit /b 0
+          exit /b 1

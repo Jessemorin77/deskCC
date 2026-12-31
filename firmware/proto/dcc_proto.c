@@ -182,6 +182,8 @@ bool dcc_host_decode(uint8_t type, uint8_t seq, const uint8_t *body, uint16_t le
     case DCC_H_SET_TAB: m->u.set_tab.tab = r_u8(&r); if (m->u.set_tab.tab >= DCC_TAB_COUNT) return false; break;
     case DCC_H_TIME: m->u.time.unix_time = r_u32(&r); m->u.time.tz_offset_min = (int16_t)r_u16(&r); break;
     case DCC_H_PING: m->u.ping.nonce = r_u32(&r); break;
+    case DCC_H_KNOBS: m->u.knobs.step = (int8_t)r_u8(&r); m->u.knobs.left = r_u16(&r); m->u.knobs.right = r_u16(&r); break;
+    case DCC_H_SLEEP: m->u.sleep.after_s = r_u16(&r); break;
     default: return false;
     }
     return r.ok;

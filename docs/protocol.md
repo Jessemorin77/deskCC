@@ -49,6 +49,8 @@ frame = COBS(raw) 0x00
 | 0x0B | SetTab | tab:u8 |
 | 0x0C | Time | unix:u32 (local wall-clock seconds), tz_offset_min:i16 |
 | 0x0D | Ping | nonce:u32 |
+| 0x0E | Knobs | step:i8 (signed volume % per detent), left:u16, right:u16 (session ids, 0 = none). Lets the device show a turn immediately; older firmware ignores it |
+| 0x0F | Sleep | after_s:u16 (idle seconds before the screen saver, 0 = never) |
 
 ## Device → host
 

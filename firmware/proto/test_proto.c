@@ -52,6 +52,8 @@ static void on_host_frame(uint8_t type, uint8_t seq, const uint8_t *body, uint16
     case 10: CHECK(msg.u.set_tab.tab == DCC_TAB_MUSIC); break;
     case 11: CHECK(msg.u.time.unix_time == 1793750000u && msg.u.time.tz_offset_min == -300); break;
     case 12: CHECK(msg.u.ping.nonce == 42); break;
+    case 13: CHECK(msg.u.knobs.step == -2 && msg.u.knobs.left == 7 && msg.u.knobs.right == 300); break;
+    case 14: CHECK(msg.u.sleep.after_s == 600); break;
     }
     n_frames++;
 }
@@ -70,7 +72,7 @@ int main(int argc, char **argv)
     uint8_t *host = slurp(path, &len);
     dcc_decoder_init(&dec, on_host_frame, NULL);
     for (size_t i = 0; i < len; i++) dcc_decoder_push(&dec, host + i, 1);
-    CHECK(n_frames == 13);
+    CHECK(n_frames == 15);
     CHECK(dec.errors == 0);
 
     /* device stream: our encoders must produce byte-identical output */

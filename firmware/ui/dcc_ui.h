@@ -25,7 +25,7 @@ void dcc_ui_init(const dcc_ui_cbs_t *cbs);
 /* Model -> UI refreshes (read from dcc_model()). */
 void dcc_ui_refresh_stats(void);
 void dcc_ui_refresh_sessions(void);
-void dcc_ui_refresh_now_playing(void);
+void dcc_ui_refresh_now_playing(uint32_t now_ms);
 void dcc_ui_refresh_art(uint8_t slot);
 void dcc_ui_refresh_shortcuts(void);
 void dcc_ui_refresh_status(void); /* connection, profile, mic, clock */
@@ -33,7 +33,9 @@ void dcc_ui_tick(uint32_t now_ms);  /* call ~every 250 ms: clock, progress bar, 
 
 void dcc_ui_set_tab(uint8_t tab);
 uint8_t dcc_ui_get_tab(void);
-void dcc_ui_show_hud(const char *name, uint8_t volume, bool muted, uint32_t now_ms);
+/* `from` = volume before this change; the HUD sweeps from there when it opens. */
+void dcc_ui_show_hud(const char *name, uint8_t volume, uint8_t from, bool muted, uint32_t now_ms);
+bool dcc_ui_hud_visible(void);
 void dcc_ui_set_ambient(bool on);
 bool dcc_ui_is_ambient(void);
 bool dcc_ui_boot_active(void); /* boot animation still playing */

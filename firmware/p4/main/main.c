@@ -30,7 +30,7 @@ static void ui_task(void *arg)
     static const dcc_app_port_t port = {
         .send = link_send,
         .now_ms = now_ms,
-        .fw_version = "0.1.0",
+        .fw_version = "0.2.0",
         .hw_name = "crowpanel-p4-5",
         .fallback_input = NULL, /* HID media keys arrive with the native-USB link */
     };

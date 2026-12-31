@@ -45,6 +45,8 @@ mod tests {
             HostMsg::SetTab { tab: tab::MUSIC },
             HostMsg::Time { unix: 1_793_750_000, tz_offset_min: -300 },
             HostMsg::Ping { nonce: 42 },
+            HostMsg::Knobs { step: -2, left: 7, right: 300 },
+            HostMsg::Sleep { after_s: 600 },
         ]
     }
 

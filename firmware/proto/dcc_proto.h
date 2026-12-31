@@ -23,6 +23,7 @@ enum {
     DCC_H_HELLO = 0x01, DCC_H_STATS = 0x02, DCC_H_SESSIONS = 0x03, DCC_H_NOW_PLAYING = 0x04,
     DCC_H_ART_BEGIN = 0x05, DCC_H_ART_CHUNK = 0x06, DCC_H_PROFILE = 0x07, DCC_H_SHORTCUTS = 0x08,
     DCC_H_HUD = 0x09, DCC_H_MIC = 0x0A, DCC_H_SET_TAB = 0x0B, DCC_H_TIME = 0x0C, DCC_H_PING = 0x0D,
+    DCC_H_KNOBS = 0x0E, DCC_H_SLEEP = 0x0F,
     DCC_D_HELLO = 0x81, DCC_D_INPUT = 0x82, DCC_D_ACTION = 0x83, DCC_D_TAB = 0x84,
     DCC_D_ART_REQUEST = 0x85, DCC_D_LOG = 0x86, DCC_D_PONG = 0x8D,
 };
@@ -80,6 +81,8 @@ typedef struct {
         struct { uint8_t tab; } set_tab;
         struct { uint32_t unix_time; int16_t tz_offset_min; } time;
         struct { uint32_t nonce; } ping;
+        struct { int8_t step; uint16_t left, right; } knobs; /* signed % per detent; session ids, 0 = none */
+        struct { uint16_t after_s; } sleep; /* 0 = never */
     } u;
 } dcc_host_msg_t;
 
